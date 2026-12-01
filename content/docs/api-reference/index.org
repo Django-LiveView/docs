@@ -273,6 +273,44 @@ application = URLRouter(
 )
 #+END_SRC
 
+*** ~get_liveview_path(route="ws/liveview/<str:room_name>/", consumer=None)~
+
+Get a single URL pattern, with a custom route or consumer.
+
+**Parameters:**
+- ~route~ (str): URL route. It must capture ~room_name~
+- ~consumer~ (class, optional): consumer class. Defaults to ~LiveViewConsumer~, or ~AsyncLiveViewConsumer~ when ~LIVEVIEW_ASYNC_CONSUMER = True~
+
+**Example:**
+
+#+BEGIN_SRC python
+from liveview.consumers import AsyncLiveViewConsumer
+from liveview.routing import get_liveview_path
+
+websocket_urlpatterns = [
+    get_liveview_path(consumer=AsyncLiveViewConsumer),
+]
+#+END_SRC
+
+** Consumers
+
+*** ~LiveViewConsumer~
+
+Default consumer, synchronous. Handlers run directly in it. Django Channels runs every synchronous consumer of a process in one shared thread, so a slow handler delays the other connections of that process.
+
+*** ~AsyncLiveViewConsumer~
+
+Asynchronous consumer with the same handler API. Handlers stay synchronous (they can use the ORM) and run in a worker thread, while replies and broadcasts are delivered on the event loop. In load tests with 5,000 clients, a broadcast went from 1,027 ms to 245 ms (median). Recommended for many concurrent clients or frequent broadcasts.
+
+Inside a handler, send with ~send()~ or ~consumer.send_to_group()~ / ~consumer.broadcast_to_all()~, as usual. ~consumer.send_json()~ is a coroutine in this consumer. From async code use ~await consumer.asend_to_group()~ and ~await consumer.abroadcast_to_all()~.
+
+** Settings
+
+| Setting | Default | Description |
+|---|---|---|
+| ~LIVEVIEW_ASYNC_CONSUMER~ | ~False~ | Use ~AsyncLiveViewConsumer~ in the routing helpers |
+| ~LIVEVIEW_BROADCAST_GROUP~ | ~"broadcast"~ | Group every connection joins to receive broadcasts. ~None~ disables it: connections skip one ~group_add~ and one ~group_discard~, and broadcasting to all is not available |
+
 ** Frontend Attributes
 
 *** HTML Attributes
@@ -287,7 +325,7 @@ Required on ~<body>~ element to activate Stimulus controller.
 
 **** ~data-room="room-id"~
 
-WebSocket room identifier. Use ~{% liveview_room_uuid %}~ to generate a random UUID for each request.
+WebSocket room identifier. Use ~{% liveview_room_uuid %}~ to generate a random UUID for each request. The client stores the room of each tab in ~sessionStorage~ (read it with ~sessionStorage.getItem('room')~); a copy in ~localStorage~ is kept for older code but is deprecated, because ~localStorage~ is shared by every tab.
 
 #+BEGIN_SRC html
 {% load liveview %}

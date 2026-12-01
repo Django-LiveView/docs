@@ -141,7 +141,7 @@ Create ~app/templates/base.html~:
 #+END_SRC
 
 **Important attributes:**
-- ~data-room="{% liveview_room_uuid %}"~ on ~<html>~: unique room ID for each page load
+- ~data-room="{% liveview_room_uuid %}"~ on ~<html>~: unique room ID for each browser tab
 - ~data-controller="page"~ on ~<body>~: activates the Stimulus controller
 
 **Note**: Templates are placed in ~app/templates/~ to follow Django's app-based template discovery with ~APP_DIRS = True~.

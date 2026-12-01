@@ -61,3 +61,23 @@ def send_notification(consumer, content):
 
     Thread(target=broadcast_notification).start()
 #+END_SRC
+
+** Broadcasting to a Room
+
+Every connection also joins the group of its room (~room_<room_id>~). Send to one room only with ~send_to_group~:
+
+#+BEGIN_SRC python
+@liveview_handler("notify_room")
+def notify_room(consumer, content):
+    consumer.send_to_group(consumer.room_group_name, {
+        "target": "#notifications",
+        "html": "<p>Only for this room</p>",
+    })
+#+END_SRC
+
+** Performance
+
+- Each broadcast is serialized to JSON once, when it is sent, not once per receiving connection. The channel layer event looks like ~{"type": "broadcast_message", "text": "<json>"}~. Events you build by hand with ~{"type": "broadcast_message", "message": {...}}~ still work.
+- With many clients, use ~AsyncLiveViewConsumer~ (~LIVEVIEW_ASYNC_CONSUMER = True~): broadcasts are delivered on the event loop instead of the shared thread of synchronous consumers.
+- With ~RedisChannelLayer~, ~group_send~ blocks the sender while Redis walks the whole group (about 45 ms with 10,000 members in our load tests). ~RedisPubSubChannelLayer~ does it with a single ~PUBLISH~ (0.3 ms). See [[#/docs/deployment/][Deployment]].
+- If you never broadcast to everyone, set ~LIVEVIEW_BROADCAST_GROUP = None~: connections stop joining the global group.

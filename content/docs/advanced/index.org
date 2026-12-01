@@ -653,18 +653,20 @@ When the connection is lost, Django LiveView:
 
 1. Shows the ~#no-connection~ modal (if it exists)
 2. Queues any new messages
-3. Attempts to reconnect automatically
-4. Uses exponential backoff between attempts
-5. Tries up to 5 times before giving up
+3. Attempts to reconnect automatically, with exponential backoff and jitter
+4. Never gives up: the delay grows up to 30 seconds and stays there
+5. Reconnects immediately when the network comes back (~online~ event) or the tab becomes visible again
 
 Default reconnection settings:
 
-- *Initial delay:* 3 seconds
-- *Maximum attempts:* 5
+- *Base delay:* 3 seconds
 - *Backoff multiplier:* 1.5x
 - *Maximum delay:* 30 seconds
+- *Jitter:* each wait is a random value between 0 and the backoff ceiling (3s, 4.5s, 6.75s, 10.12s, 15.18s... up to 30s)
 
-Reconnection delays: 3s → 4.5s → 6.75s → 10.12s → 15.18s
+Why jitter? When a deploy or a server restart drops every connection at once, clients without jitter all come back at exactly the same moments and hit the server together (a "thundering herd"). A random delay spreads the reconnections over time.
+
+The backoff resets only after the connection has stayed open for 5 seconds, so a server that accepts connections and drops them right away does not get an instant retry loop.
 
 ** Registry Management
 
@@ -773,25 +775,14 @@ For development or special deployments:
 
 *** Reconnection Configuration
 
-Modify reconnection behavior by editing ~frontend/webSocketsCli.js~ before building:
+Tune the backoff from ~window.webSocketConfig~, before loading ~liveview.min.js~. Options you set are merged with the defaults, so you only need to write the ones you change:
 
-#+BEGIN_SRC javascript
-// frontend/webSocketsCli.js
-
-// Default values:
-const RECONNECT_INTERVAL = 3000;        // Initial delay: 3 seconds
-const MAX_RECONNECT_ATTEMPTS = 5;       // Maximum attempts: 5
-const RECONNECT_BACKOFF_MULTIPLIER = 1.5;  // Exponential multiplier
-
-// Custom values (example):
-const RECONNECT_INTERVAL = 5000;        // Initial delay: 5 seconds
-const MAX_RECONNECT_ATTEMPTS = 10;      // Maximum attempts: 10
-const RECONNECT_BACKOFF_MULTIPLIER = 2.0;  // Double delay each time
-#+END_SRC
-
-Then rebuild the JavaScript:
-
-#+BEGIN_SRC sh
-cd frontend
-npm run build:min
+#+BEGIN_SRC html
+<script>
+    window.webSocketConfig = {
+        reconnectInterval: 5000,   // Base delay in ms (default 3000)
+        reconnectMaxDelay: 60000   // Maximum delay in ms (default 30000)
+    };
+</script>
+<script src="{% static 'liveview/liveview.min.js' %}" defer></script>
 #+END_SRC

@@ -122,10 +122,10 @@ application = ProtocolTypeRouter({
 #+END_SRC
 
 **Important attributes:**
-- ~data-room="{% liveview_room_uuid %}"~ on ~<html>~: unique room ID for each page load
+- ~data-room="{% liveview_room_uuid %}"~ on ~<html>~: unique room ID for each browser tab
 - ~data-controller="page"~ on ~<body>~: activates the Stimulus controller
 
-The ~{% liveview_room_uuid %}~ template tag generates a random UUID for each request, ensuring isolated sessions and preventing room ID enumeration attacks.
+The ~{% liveview_room_uuid %}~ template tag generates a random UUID for each request, ensuring isolated sessions and preventing room ID enumeration attacks. The client keeps the room of each tab in ~sessionStorage~: it survives reloads of that tab, and two tabs of the same browser get different rooms.
 
 **Alternative: User-specific Room ID** (use with caution)
 #+BEGIN_SRC html
