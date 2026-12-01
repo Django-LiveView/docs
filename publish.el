@@ -45,11 +45,12 @@
 
 ;;; Export backend `lv'
 
-(defun lv-ox-headline (headline contents _info)
+(defun lv-ox-headline (headline contents info)
   "Transcode a HEADLINE element from Org to HTML.
-CONTENTS holds the contents of the headline."
+CONTENTS holds the contents of the headline.  The title is exported like any
+other text (inline code, escaping) instead of inserted raw."
   (let* ((level (org-element-property :level headline))
-         (title (org-element-property :raw-value headline))
+         (title (org-export-data (org-element-property :title headline) info))
          (id (org-element-property :one-internal-id headline))
          (ct (if (null contents) "" contents)))
     (format "<div><h%s id=\"%s\">%s</h%s>%s</div>" level id title level ct)))
@@ -558,7 +559,10 @@ mermaid.initialize({
           org-export-with-toc nil
           org-export-with-smart-quotes nil
           org-confirm-babel-evaluate nil
-          make-backup-files nil)
+          make-backup-files nil
+          ;; Visiting the content files must not query version control: the
+          ;; build image has no git, and the site does not use VC data
+          vc-handled-backends nil)
     (when (file-exists-p public) (delete-directory public t))
     (setq org-publish-project-alist (lv-project-alist lv-root))
     (org-publish "lv" t)
