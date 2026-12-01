@@ -273,12 +273,12 @@ application = URLRouter(
 )
 #+END_SRC
 
-*** ~get_liveview_path(route="ws/liveview/<str:room_name>/", consumer=None)~
+*** ~get_liveview_path(route, consumer=None)~
 
 Get a single URL pattern, with a custom route or consumer.
 
 **Parameters:**
-- ~route~ (str): URL route. It must capture ~room_name~
+- ~route~ (str, optional): URL route. It must capture ~room_name~. Defaults to ~ws/liveview/<str:room_name>/~
 - ~consumer~ (class, optional): consumer class. Defaults to ~LiveViewConsumer~, or ~AsyncLiveViewConsumer~ when ~LIVEVIEW_ASYNC_CONSUMER = True~
 
 **Example:**
