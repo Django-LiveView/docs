@@ -26,7 +26,7 @@ Before starting, ensure you have:
 For testing purposes only. Not suitable for production.
 
 #+BEGIN_SRC sh
-pip install django-liveview channels "uvicorn[standard]"
+pip install "django-liveview<3" channels "uvicorn[standard]"
 #+END_SRC
 
 *** Option B: Production ready (with Redis)
@@ -34,7 +34,7 @@ pip install django-liveview channels "uvicorn[standard]"
 Recommended for development and production environments.
 
 #+BEGIN_SRC sh
-pip install django-liveview channels channels-redis "uvicorn[standard]" redis
+pip install "django-liveview<3" channels channels-redis "uvicorn[standard]" redis
 #+END_SRC
 
 You'll also need Redis running:

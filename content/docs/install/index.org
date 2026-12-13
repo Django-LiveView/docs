@@ -21,13 +21,13 @@ Install Django LiveView with required dependencies:
 *** For testing (without Redis)
 
 #+BEGIN_SRC sh
-pip install django-liveview channels "uvicorn[standard]"
+pip install "django-liveview<3" channels "uvicorn[standard]"
 #+END_SRC
 
 *** For production (with Redis)
 
 #+BEGIN_SRC sh
-pip install django-liveview channels channels-redis "uvicorn[standard]" redis
+pip install "django-liveview<3" channels channels-redis "uvicorn[standard]" redis
 #+END_SRC
 
 ** Configure Django
