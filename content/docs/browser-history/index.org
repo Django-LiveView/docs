@@ -114,7 +114,7 @@ def navigate_to_profile(consumer, content):
         "target": "#main-content",
         "html": html,
         "url": f"/profile/{user.username}/",
-        "title": f"{user.name} - Profile"
+        "title": f"{user.username} - Profile"
     })
 #+END_SRC
 

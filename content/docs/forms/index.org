@@ -14,9 +14,12 @@ Django LiveView works seamlessly with Django forms. Form data is sent via WebSoc
 Python handler:
 
 #+BEGIN_SRC python
+from django.template.loader import render_to_string
+from liveview import liveview_handler, send
+
 @liveview_handler("submit_contact")
 def submit_contact(consumer, content):
-    from .forms import ContactForm
+    from ..forms import ContactForm
 
     form = ContactForm(content["form"])
 

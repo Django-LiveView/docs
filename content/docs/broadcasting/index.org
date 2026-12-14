@@ -75,9 +75,58 @@ def notify_room(consumer, content):
     })
 #+END_SRC
 
+** Broadcasting to a User
+
+With django-asgi-realtime (~LIVEVIEW_TRANSPORT = "realtime"~), every connection of an authenticated user also joins the group ~user_<pk>~, so you can reach all the tabs a user has open:
+
+#+BEGIN_SRC python
+from liveview.realtime import send_to_user
+
+@liveview_handler("mark_all_read")
+def mark_all_read(consumer, content):
+    user = consumer.scope["user"]
+    Notification.objects.filter(user=user).update(read=True)
+    send_to_user(user, {
+        "target": "#unread-count",
+        "html": "0",
+    })
+#+END_SRC
+
+~send_to_user()~ accepts a user or its primary key. Anonymous connections do not join any user group.
+
+** Sending from Outside a Handler
+
+Code that has no ~consumer~ (a task worker, a management command, a signal, a cron job) can also send.
+
+*With django-asgi-realtime*, use the helpers of ~liveview.realtime~. They work from any thread and from other processes, without a channel layer:
+
+#+BEGIN_SRC python
+from liveview.realtime import broadcast, send_to_room, send_to_user
+
+# Every connected client
+broadcast({"target": "#notifications", "html": html, "append": True})
+
+# Every client in one room
+send_to_room(room_id, {"target": "#status", "html": "Done"})
+
+# Every tab of one user
+send_to_user(order.customer, {"target": "#order-status", "html": "Shipped"})
+#+END_SRC
+
+~send(None, data, broadcast=True)~ also works and publishes through django-asgi-realtime when ~LIVEVIEW_TRANSPORT = "realtime"~. To reach clients connected to another process, ~PUBSUB~ must use a backend that crosses processes (Redis, PostgreSQL, SQLite or the database); with the default in-memory one, only the clients of the same process receive it. These helpers are synchronous and raise ~RuntimeError~ inside the event loop; from async code use ~await apublish_to_group(group, data)~, with ~room_group(room_id)~, ~user_group(pk)~ or the name of the broadcast group (~"broadcast"~ by default).
+
+*With Django Channels*, ~send(None, data, broadcast=True)~ sends to every client through the channel layer, so ~CHANNEL_LAYERS~ must use Redis to reach other processes:
+
+#+BEGIN_SRC python
+from liveview import send
+
+send(None, {"target": "#notifications", "html": html, "append": True}, broadcast=True)
+#+END_SRC
+
 ** Performance
 
-- Each broadcast is serialized to JSON once, when it is sent, not once per receiving connection. The channel layer event looks like ~{"type": "broadcast_message", "text": "<json>"}~. Events you build by hand with ~{"type": "broadcast_message", "message": {...}}~ still work.
-- With many clients, use ~AsyncLiveViewConsumer~ (~LIVEVIEW_ASYNC_CONSUMER = True~): broadcasts are delivered on the event loop instead of the shared thread of synchronous consumers.
+- With django-asgi-realtime, LiveView groups are pub/sub topics: a broadcast is encoded once per process, however many clients receive it, and it does not go through a channel layer once per connection. In load tests with 2,000 clients receiving 2 KB five times per second, every message arrived with a median of 27 ms, sent from a handler, a background thread or a separate worker.
+- With Django Channels, each broadcast is serialized to JSON once, when it is sent, not once per receiving connection. The channel layer event looks like ~{"type": "broadcast_message", "text": "<json>"}~. Events you build by hand with ~{"type": "broadcast_message", "message": {...}}~ still work.
+- With Django Channels and many clients, use ~AsyncLiveViewConsumer~ (~LIVEVIEW_ASYNC_CONSUMER = True~): broadcasts are delivered on the event loop instead of the shared thread of synchronous consumers.
 - With ~RedisChannelLayer~, ~group_send~ blocks the sender while Redis walks the whole group (about 45 ms with 10,000 members in our load tests). ~RedisPubSubChannelLayer~ does it with a single ~PUBLISH~ (0.3 ms). See [[#/docs/deployment/][Deployment]].
 - If you never broadcast to everyone, set ~LIVEVIEW_BROADCAST_GROUP = None~: connections stop joining the global group.

@@ -28,17 +28,17 @@ To call a handler from a button click:
 
 ** Sending Form Data
 
-All form fields are automatically extracted and sent in ~content["form"]~:
+The fields of the ~<form>~ that contains the element are automatically extracted and sent in ~content["form"]~ (an ~<input>~, ~<select>~ or ~<textarea>~ outside a form sends only its own value):
 
 #+BEGIN_SRC html
-<div>
+<form>
     <input type="text" name="name" placeholder="Enter your name">
     <button
         data-liveview-function="say_hello"
         data-action="click->page#run">
         Submit
     </button>
-</div>
+</form>
 #+END_SRC
 
 ** Sending Custom Data
@@ -74,7 +74,7 @@ Available Stimulus actions:
 - ~data-action="submit->page#run"~: Execute on form submit
 - ~data-action="change->page#run"~: Execute on change event
 - ~data-action="blur->page#run"~: Execute when element loses focus
-- ~data-action="page#stop"~: Stop event propagation
+- ~data-action="click->page#run:stop"~: Execute on click and stop event propagation (Stimulus ~:stop~ action option)
 
 
 ** Custom JavaScript Events
@@ -155,6 +155,8 @@ if (document.readyState === 'loading') {
 	new LiveViewEventsExtension();
 }
 #+END_SRC
+
+Note: the extension listens on the first connection only. ~window.myWebSocket~ is replaced by a new ~WebSocket~ when the connection is re-established, so custom events stop arriving after a reconnection until the page is reloaded.
 
 **** Step 2: Load the Extension
 

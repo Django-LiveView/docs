@@ -49,7 +49,7 @@ When you click the button:
 
 ** Working with Form Data
 
-Most handlers need to receive data from the user. All form inputs within the same container are automatically sent to your handler.
+Most handlers need to receive data from the user. All inputs within the same ~<form>~ as the clicked element are automatically sent to your handler.
 
 Python code:
 
@@ -128,8 +128,8 @@ from django.template.loader import render_to_string
 def show_profile(consumer, content):
     user_id = content["form"].get("user_id")
 
-    # Get user from database
-    from .models import User
+    # Get user from database (handlers live in my_app/liveview_components/)
+    from ..models import User
     user = User.objects.get(id=user_id)
 
     # Render template with context
@@ -147,7 +147,7 @@ def show_profile(consumer, content):
 HTML code:
 
 #+BEGIN_SRC html
-<div>
+<form>
     <div id="profile-container"></div>
     <input type="hidden" name="user_id" value="123">
     <button
@@ -155,7 +155,7 @@ HTML code:
         data-action="click->page#run">
         Load Profile
     </button>
-</div>
+</form>
 #+END_SRC
 
 Template (~profile_card.html~):
@@ -225,7 +225,7 @@ def delete_comment(consumer, content):
     post_id = content["data"]["post_id"]
 
     # Delete from database
-    from .models import Comment
+    from ..models import Comment
     Comment.objects.filter(id=comment_id).delete()
 
     send(consumer, {
@@ -265,7 +265,7 @@ def load_more_posts(consumer, content):
     page = int(content["form"].get("page", 1))
 
     # Get next page of posts
-    from .models import Post
+    from ..models import Post
     posts = Post.objects.all()[(page-1)*10:page*10]
 
     # Render new posts
@@ -287,12 +287,14 @@ HTML code:
     <!-- Existing posts here -->
 </div>
 
-<input type="hidden" name="page" value="2">
-<button
-    data-liveview-function="load_more_posts"
-    data-action="click->page#run">
-    Load More
-</button>
+<form>
+    <input type="hidden" name="page" value="2">
+    <button
+        data-liveview-function="load_more_posts"
+        data-action="click->page#run">
+        Load More
+    </button>
+</form>
 #+END_SRC
 
 Template (~posts_list.html~):
@@ -318,7 +320,7 @@ def archive_notification(consumer, content):
     notification_id = content["data"]["notification_id"]
 
     # Archive in database
-    from .models import Notification
+    from ..models import Notification
     Notification.objects.filter(id=notification_id).update(archived=True)
 
     # Remove from page
@@ -356,7 +358,7 @@ def navigate_to_profile(consumer, content):
     user_id = content["data"]["user_id"]
 
     # Get user data
-    from .models import User
+    from ..models import User
     user = User.objects.get(id=user_id)
 
     # Render profile page
@@ -399,7 +401,7 @@ Python code:
 def show_product_details(consumer, content):
     product_id = content["data"]["product_id"]
 
-    from .models import Product
+    from ..models import Product
     product = Product.objects.get(id=product_id)
 
     html = render_to_string("product_details.html", {
@@ -416,7 +418,7 @@ def show_product_details(consumer, content):
 def search_products(consumer, content):
     query = content["form"].get("q")
 
-    from .models import Product
+    from ..models import Product
     products = Product.objects.filter(name__icontains=query)
 
     html = render_to_string("products_list.html", {
@@ -442,11 +444,13 @@ HTML code:
     Show Details
 </button>
 
-<input type="text" name="q" placeholder="Search products">
-<button
-    data-liveview-function="search_products"
-    data-action="click->page#run">
-    Search
-</button>
+<form>
+    <input type="text" name="q" placeholder="Search products">
+    <button
+        data-liveview-function="search_products"
+        data-action="click->page#run">
+        Search
+    </button>
+</form>
 <div id="products-list"></div>
 #+END_SRC

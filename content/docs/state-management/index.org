@@ -51,8 +51,10 @@ Initial view with pre-populated counter:
 from django.shortcuts import render
 
 def counter_view(request):
-	# Restore counter from session on page load
-	count = request.session.get("counter", 0)
+	# Restore counter from session on page load. setdefault() also
+	# creates the session (and its cookie) for new visitors, so the
+	# WebSocket connection shares it
+	count = request.session.setdefault("counter", 0)
 
 	return render(request, "counter.html", {
 		"count": count
@@ -85,6 +87,8 @@ The counter persists across page reloads because:
 2. [@2] Each button click increments the counter and saves to ~session["counter"]~
 3. [@3] When users reload the page, step 1 repeats with the saved value
 
+The WebSocket uses the session of the cookie it connects with, so the session must exist before the first click. That is why the view uses ~setdefault()~: with ~get()~, a new visitor has no session cookie and the counter is lost on reload.
+
 ** Form Draft Persistence
 
 For complex forms, you can save partial progress and restore it later. This is useful for long forms that users might abandon and return to.
@@ -100,7 +104,7 @@ from datetime import datetime
 def autosave_form(consumer, content):
 	"""Auto-saves form state to session"""
 	session = consumer.scope.get("session")
-	form_id = content.get("form_id")
+	form_id = content["data"].get("form_id")
 	form_data = content.get("form")
 
 	# Store multiple form drafts
@@ -122,7 +126,7 @@ def autosave_form(consumer, content):
 def restore_form_draft(consumer, content):
 	"""Restores a saved draft"""
 	session = consumer.scope.get("session")
-	form_id = content.get("form_id")
+	form_id = content["data"].get("form_id")
 
 	drafts = session.get("form_drafts", {})
 	draft = drafts.get(form_id)
@@ -144,12 +148,14 @@ def restore_form_draft(consumer, content):
 def clear_form_draft(consumer, content):
 	"""Clears draft after successful submission"""
 	session = consumer.scope.get("session")
-	form_id = content.get("form_id")
+	form_id = content["data"].get("form_id")
 
 	if "form_drafts" in session and form_id in session["form_drafts"]:
 		del session["form_drafts"][form_id]
 		session.save()
 #+END_SRC
+
+~restore_form_draft~ replies with messages without ~target~, which the built-in client ignores: listen for them yourself (for example with ~window.myWebSocket.addEventListener("message", ...)~) to fill the form.
 
 View with draft restoration:
 
@@ -161,8 +167,8 @@ from .forms import ContactForm
 def contact_view(request):
 	form_id = "contact_form"
 
-	# Check for saved draft
-	draft = request.session.get("form_drafts", {}).get(form_id)
+	# Check for saved draft (setdefault() creates the session for new visitors)
+	draft = request.session.setdefault("form_drafts", {}).get(form_id)
 
 	if draft:
 		# Pre-populate form with draft data
@@ -196,7 +202,7 @@ HTML template with auto-save:
 			placeholder="Name"
 			value="{{ form.name.value|default:'' }}"
 			data-liveview-function="autosave_form"
-			data-liveview-form-id="{{ form_id }}"
+			data-form-id="{{ form_id }}"
 			data-liveview-debounce="2000"
 			data-action="input->page#run">
 
@@ -206,7 +212,7 @@ HTML template with auto-save:
 			placeholder="Email"
 			value="{{ form.email.value|default:'' }}"
 			data-liveview-function="autosave_form"
-			data-liveview-form-id="{{ form_id }}"
+			data-form-id="{{ form_id }}"
 			data-liveview-debounce="2000"
 			data-action="input->page#run">
 
@@ -214,7 +220,7 @@ HTML template with auto-save:
 			name="message"
 			placeholder="Message"
 			data-liveview-function="autosave_form"
-			data-liveview-form-id="{{ form_id }}"
+			data-form-id="{{ form_id }}"
 			data-liveview-debounce="2000"
 			data-action="input->page#run">{{ form.message.value|default:'' }}</textarea>
 
@@ -223,7 +229,7 @@ HTML template with auto-save:
 		<button
 			type="button"
 			data-liveview-function="submit_contact"
-			data-liveview-form-id="{{ form_id }}"
+			data-form-id="{{ form_id }}"
 			data-action="click->page#run">
 			Submit
 		</button>
@@ -231,17 +237,17 @@ HTML template with auto-save:
 </div>
 #+END_SRC
 
-Each field uses ~data-liveview-debounce="2000"~ to wait 2 seconds after the user stops typing before auto-saving. This prevents excessive WebSocket messages while still providing a responsive auto-save experience.
+The ~data-form-id~ attribute reaches the handlers as ~content["data"]["form_id"]~. Each field uses ~data-liveview-debounce="2000"~ to wait 2 seconds after the user stops typing before auto-saving. This prevents excessive WebSocket messages while still providing a responsive auto-save experience.
 
 Handler for form submission with draft cleanup:
 
 #+BEGIN_SRC python
 @liveview_handler("submit_contact")
 def submit_contact(consumer, content):
-	from .forms import ContactForm
+	from ..forms import ContactForm
 
 	session = consumer.scope.get("session")
-	form_id = content.get("form_id")
+	form_id = content["data"].get("form_id")
 	form_data = content.get("form")
 
 	form = ContactForm(form_data)
@@ -307,7 +313,7 @@ import re
 
 @liveview_handler("navigate")
 def navigate(consumer, content):
-	url = content.get("data", {}).get("data_url", "/")
+	url = content.get("data", {}).get("url", "/")
 
 	client = Client()
 
@@ -334,3 +340,5 @@ def navigate(consumer, content):
 Without this step, any value saved with ~session.save()~ in a liveview handler will not be visible to the view rendered during SPA navigation, even though it is correctly persisted in the database.
 
 ⚠️ *Note:* The ~_auth_user~ keys are skipped when copying to avoid overwriting the authentication data set by ~force_login()~.
+
+The URL comes from the ~data-url~ attribute of the clicked element. ~Client~ sends the host ~testserver~, so add it to ~ALLOWED_HOSTS~ (or pass ~HTTP_HOST~ to ~client.get()~), otherwise the view answers 400.

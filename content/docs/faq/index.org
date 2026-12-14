@@ -27,6 +27,19 @@ No. All logic, rendering and state is in the backend.
 
 Yes, you can use both alongside Django LiveView.
 
+** Do I need Django Channels or Redis?
+
+No. Since 3.0 you choose the transport: [[https://pypi.org/project/django-asgi-realtime/][django-asgi-realtime]] (~pip install "django-liveview[realtime]"~, Python 3.12+ and Django 6.1+) or Django Channels (~pip install "django-liveview[channels]"~). With django-asgi-realtime you don't need Redis on a single machine: messages between processes can go through SQLite, PostgreSQL or your database. See [[#/docs/install/][Install]].
+
+** What changed in v3.0.0?
+
+Channels is no longer a required dependency, and Django LiveView can also run on django-asgi-realtime, without Channels:
+- Choose a transport with an extra: ~django-liveview[channels]~ (what 2.x installed) or ~django-liveview[realtime]~
+- With django-asgi-realtime, the WebSocket route goes in ~urls.py~ and goes through your middleware, session and authentication, ~runserver~ serves WebSockets, and ~broadcast()~, ~send_to_room()~ and ~send_to_user()~ send from workers and management commands
+- Handlers, templates and the JavaScript client do not change
+
+To upgrade a 2.x project without changing anything else, install ~django-liveview[channels]~. See [[#/docs/install/][Upgrading from 2.x]].
+
 ** What's the difference between v0.1.0 and v2.0.0?
 
 v2.0.0 is a complete rewrite with a much simpler API:

@@ -11,28 +11,101 @@
 
 - Python 3.10+
 - Django 4.2+
-- Channels 4.0+
-- Redis (optional, recommended for production)
+- A transport for the WebSockets, installed as an extra (see below)
 
-** Installation
+** Choose a transport
 
-Install Django LiveView with required dependencies:
+Since 3.0, Django LiveView does not install a WebSocket transport by itself: you choose one with an extra. Handlers, templates and the JavaScript client are the same with both, so you can switch later without touching your handlers.
 
-*** For testing (without Redis)
+| | ~realtime~ | ~channels~ |
+|---|---|---|
+| **Package** | [[https://pypi.org/project/django-asgi-realtime/][django-asgi-realtime]] | [[https://channels.readthedocs.io/][Django Channels]] and ~channels-redis~ |
+| **Requirements** | Python 3.12+, Django 6.1+ | Python 3.10+, Django 4.2+ |
+| **WebSocket route** | In ~urls.py~, through your ~MIDDLEWARE~, session and authentication | In ~asgi.py~, with ~ProtocolTypeRouter~ and ~AuthMiddlewareStack~ |
+| **Development server** | ~python manage.py runserver~ | Uvicorn or Daphne |
+| **Between processes** | ~PUBSUB~: memory, SQLite, PostgreSQL, a database or Redis | ~CHANNEL_LAYERS~: Redis |
+| **Sending from a worker or a command** | ~broadcast()~, ~send_to_room()~, ~send_to_user()~ | Through the channel layer |
+
+Choose ~realtime~ for new projects on Python 3.12+ and Django 6.1+: it needs less configuration, no Redis on a single machine, and it is faster with many clients (in load tests with 2,000 clients receiving 2 KB five times per second, 100% of the messages were delivered with a median of 27 ms, against 36% and 5.2 s with Channels). Choose ~channels~ for older Python or Django versions, or if your project already uses Channels.
+
+** Installation with django-asgi-realtime
 
 #+BEGIN_SRC sh
-pip install "django-liveview<3" channels "uvicorn[standard]"
+pip install "django-liveview[realtime]" "django-asgi-realtime[server]"
 #+END_SRC
 
-*** For production (with Redis)
+The ~server~ extra installs Uvicorn, which ~runserver~ uses to serve WebSockets in development. Add ~redis~ (~"django-asgi-realtime[server,redis]"~) if you will use the Redis pub/sub in production.
+
+*** Configure Django
+
+#+BEGIN_SRC python
+# settings.py
+INSTALLED_APPS = [
+    "django_asgi_realtime",  # before django.contrib.staticfiles, for runserver
+    "liveview",
+    # ... your other apps
+]
+
+ASGI_APPLICATION = "your_project.asgi.application"
+
+# send(None, data, broadcast=True) publishes through django-asgi-realtime
+LIVEVIEW_TRANSPORT = "realtime"
+#+END_SRC
+
+Without a ~PUBSUB~ setting, messages travel in memory, which is enough for development and for a single process. With several processes, choose a backend that crosses them (see [[#/docs/deployment/][Deployment]]):
+
+#+BEGIN_SRC python
+# settings.py
+PUBSUB = {
+    "default": {
+        "BACKEND": "django_asgi_realtime.pubsub.backends.redis.RedisPubSub",
+        "LOCATION": "redis://127.0.0.1:6379/0",
+    }
+}
+#+END_SRC
+
+*** Setup ASGI and URLs
+
+#+BEGIN_SRC python
+# asgi.py
+import os
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "your_project.settings")
+
+from django_asgi_realtime.asgi import get_asgi_application  # noqa: E402
+
+application = get_asgi_application()
+#+END_SRC
+
+The WebSocket route lives in ~urls.py~, next to your views:
+
+#+BEGIN_SRC python
+# urls.py
+from django.urls import path
+from liveview.realtime import liveview_path
+
+urlpatterns = [
+    liveview_path(),  # ws/liveview/<str:room_name>/
+    # ... your other URLs
+]
+#+END_SRC
+
+Every WebSocket goes through your ~MIDDLEWARE~, so ~consumer.scope["user"]~ and ~consumer.scope["session"]~ work without ~AuthMiddlewareStack~. Two things to keep in mind:
+
+- Every middleware must be async-capable (~MiddlewareMixin~ or ~sync_and_async_middleware~). Django's own middleware already is; a sync-only one of yours is refused at startup, with its name.
+- The ~Origin~ of every WebSocket is checked against ~ALLOWED_HOSTS~ and ~CSRF_TRUSTED_ORIGINS~, as Django does with CSRF.
+
+** Installation with Django Channels
 
 #+BEGIN_SRC sh
-pip install "django-liveview<3" channels channels-redis "uvicorn[standard]" redis
+pip install "django-liveview[channels]" "uvicorn[standard]"
 #+END_SRC
 
-** Configure Django
+The ~channels~ extra installs ~channels~ and ~channels-redis~. Redis is optional for testing and recommended for production.
 
-Add to your ~settings.py~:
+With Redis, keep redis-py below 8 (~pip install "redis<8"~): redis-py 8 sets a default socket timeout of 5 seconds, and channels-redis 4.3 consumers then fail with ~TimeoutError~ after a few idle seconds.
+
+*** Configure Django
 
 #+BEGIN_SRC python
 # settings.py
@@ -73,7 +146,7 @@ CHANNEL_LAYERS = {
 }
 #+END_SRC
 
-** Setup ASGI routing
+*** Setup ASGI routing
 
 Create or update ~asgi.py~:
 
@@ -98,6 +171,15 @@ application = ProtocolTypeRouter({
         )
     ),
 })
+#+END_SRC
+
+Uvicorn and Daphne do not serve static files. In development, let Django serve them (only while ~DEBUG = True~):
+
+#+BEGIN_SRC python
+# urls.py
+from django.contrib.staticfiles.urls import staticfiles_urlpatterns
+
+urlpatterns += staticfiles_urlpatterns()
 #+END_SRC
 
 ** Add JavaScript to your base template
@@ -134,3 +216,20 @@ The ~{% liveview_room_uuid %}~ template tag generates a random UUID for each req
 ⚠️ *Warning:* Using predictable IDs like user IDs can be a security risk. An attacker could subscribe to another user's room by guessing their ID. Only use this if you implement proper authorization checks in your handlers.
 
 We strongly recommend that you follow the [[#/quick-start/][Quick start]] to see the installation in action.
+
+** Upgrading from 2.x
+
+3.0 changes how the package is installed, not how you write handlers:
+
+- Channels is no longer a dependency of ~django-liveview~. To keep everything as it was, install the ~channels~ extra, which brings the same packages 2.x installed: ~pip install "django-liveview[channels]"~ (in ~requirements.txt~: ~django-liveview[channels]>=3,<4~). Nothing else changes: settings, ~asgi.py~ and handlers stay the same.
+- A plain ~pip install django-liveview~ installs no transport. ~liveview.consumers~ and ~liveview.routing~ then fail to import with a message that tells you which extra to install.
+- Internal helpers such as ~camel_to_snake~ and ~convert_keys_to_snake_case~ moved to ~liveview.protocol~. They can still be imported from ~liveview.consumers~.
+
+To move from Channels to django-asgi-realtime, follow the installation with django-asgi-realtime above, and then remove from your project:
+
+- ~channels~ from ~INSTALLED_APPS~, and ~CHANNEL_LAYERS~ (replaced by ~PUBSUB~)
+- ~ProtocolTypeRouter~ and ~get_liveview_urlpatterns()~ from ~asgi.py~ (replaced by ~liveview_path()~ in ~urls.py~)
+- Daphne, if you used it to run the server
+
+Consumers that subclass ~LiveViewConsumer~ or ~AsyncLiveViewConsumer~ have to subclass ~liveview.realtime.RealtimeLiveViewConsumer~ instead, and be passed to ~liveview_path(consumer=...)~. Its ~connect()~ and ~disconnect(code)~ are coroutines, and the connection is in ~self.websocket~ and ~self.request~.
+

@@ -10,7 +10,10 @@
 Django LiveView automatically passes the current language to handlers:
 
 #+BEGIN_SRC python
+from django.template.loader import render_to_string
 from django.utils import translation
+from django.utils.translation import gettext as _
+from liveview import liveview_handler, send
 
 @liveview_handler("show_content")
 def show_content(consumer, content):

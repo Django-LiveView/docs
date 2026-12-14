@@ -7,7 +7,7 @@
 :NAVIGATOR-ACTIVE: home
 :END:
 
-Django LiveView is a framework for creating real-time, interactive web applications *entirely in Python*, inspired by [[https://hexdocs.pm/phoenix_live_view/][Phoenix LiveView]] and [[https://laravel-livewire.com/][Laravel Livewire]]. It is built on top of Django Channels.
+Django LiveView is a framework for creating real-time, interactive web applications *entirely in Python*, inspired by [[https://hexdocs.pm/phoenix_live_view/][Phoenix LiveView]] and [[https://laravel-livewire.com/][Laravel Livewire]]. It runs on [[https://pypi.org/project/django-asgi-realtime/][django-asgi-realtime]] or on [[https://channels.readthedocs.io/][Django Channels]], whichever you choose.
 
 Build rich, dynamic user experiences with server-rendered HTML *without writing a single line of JavaScript*. Perfect for Django developers who want real-time features without the complexity of a separate frontend framework.
 
@@ -32,6 +32,7 @@ Here's a complete example: a button that loads the latest blog article with a si
 #+BEGIN_SRC python
 from liveview import liveview_handler, send
 from django.template.loader import render_to_string
+from blog.models import Article
 
 @liveview_handler("load_latest_article")
 def load_latest_article(consumer, content):
@@ -80,7 +81,7 @@ That's it! No page reload, no API endpoints, no REST, no GraphQL, no frontend fr
   <li class="feature"><span class="feature__icon" aria-hidden="true">🎨</span><h3 class="feature__title">Django templates</h3><p class="feature__text">Render the frontend without JavaScript frameworks.</p></li>
   <li class="feature"><span class="feature__icon" aria-hidden="true">🐍</span><h3 class="feature__title">Logic stays in Python</h3><p class="feature__text">No split between backend and frontend.</p></li>
   <li class="feature"><span class="feature__icon" aria-hidden="true">🛠️</span><h3 class="feature__title">All of Django's tools</h3><p class="feature__text">ORM, forms, authentication, admin and more.</p></li>
-  <li class="feature"><span class="feature__icon" aria-hidden="true">⚡</span><h3 class="feature__title">Async by default</h3><p class="feature__text">Built on Django Channels.</p></li>
+  <li class="feature"><span class="feature__icon" aria-hidden="true">⚡</span><h3 class="feature__title">Async by default</h3><p class="feature__text">On django-asgi-realtime or Django Channels.</p></li>
   <li class="feature"><span class="feature__icon" aria-hidden="true">📚</span><h3 class="feature__title">Zero learning curve</h3><p class="feature__text">If you know Python and Django, you're ready.</p></li>
   <li class="feature"><span class="feature__icon" aria-hidden="true">🔄</span><h3 class="feature__title">Real-time by design</h3><p class="feature__text">Every interaction happens over WebSockets.</p></li>
   <li class="feature"><span class="feature__icon" aria-hidden="true">💾</span><h3 class="feature__title">Stateful connections</h3><p class="feature__text">Server-side state is kept for the whole session.</p></li>
@@ -116,7 +117,7 @@ Django LiveView is approximately **11% faster than HTMX** and **62% faster than 
 | **Transport**      | WebSocket        | HTTP        | AJAX        | AJAX        |
 | **Update Type**    | Real-time        | Full reload | Partial     | Reactive    |
 | **Multi-user**     | ✅ Broadcast     | ❌          | ❌          | ❌          |
-| **Infrastructure** | Redis + Channels | Django only | Django only | Django only |
+| **Infrastructure** | ASGI server | Django only | Django only | Django only |
 
 *** What makes it different?
 

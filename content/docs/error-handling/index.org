@@ -231,56 +231,58 @@ def process_large_file(consumer, content):
             send(consumer, {
                 "target": "#result-container",
                 "html": html
-            }, broadcast=True)
+            })
         except Exception as e:
             send(consumer, {
                 "target": "#result-container",
                 "html": f"<p class='error'>Processing failed: {str(e)}</p>"
             })
 
-    # Start processing in background
-    Thread(target=process_with_timeout).start()
-
     # Show immediate feedback
     send(consumer, {
         "target": "#result-container",
         "html": "<p>Processing file... This may take a moment.</p>"
     })
+
+    # Start processing in background
+    Thread(target=process_with_timeout).start()
 #+END_SRC
 
-** Global Error Handler with Middleware
+** Global Error Handler with a Decorator
 
-Create a middleware to catch all errors:
+Middleware runs /before/ the handler, so it cannot catch the errors raised /during/ its execution. To handle them in one place, wrap the handlers with a decorator:
 
 #+BEGIN_SRC python
-from liveview import liveview_registry, send
+from functools import wraps
+from liveview import liveview_handler, send
 import logging
 
 logger = logging.getLogger(__name__)
 
-def error_handling_middleware(consumer, content, function_name):
+def handle_errors(handler):
     """Catch all exceptions and show user-friendly error"""
-    try:
-        # Continue to handler
-        return True
-    except Exception as e:
-        # Log the error
-        logger.error(f"Error in handler '{function_name}': {e}", exc_info=True)
+    @wraps(handler)
+    def wrapper(consumer, content):
+        try:
+            return handler(consumer, content)
+        except Exception as e:
+            # Log the error
+            logger.error(f"Error in handler '{handler.__name__}': {e}", exc_info=True)
 
-        # Show error to user
-        send(consumer, {
-            "target": "#global-error",
-            "html": "<p class='error'>Something went wrong. Our team has been notified.</p>"
-        })
+            # Show error to user
+            send(consumer, {
+                "target": "#global-error",
+                "html": "<p class='error'>Something went wrong. Our team has been notified.</p>"
+            })
+    return wrapper
 
-        # Don't continue to handler
-        return False
-
-# Register middleware
-liveview_registry.add_middleware(error_handling_middleware)
+@liveview_handler("risky_operation")
+@handle_errors
+def risky_operation(consumer, content):
+    ...
 #+END_SRC
 
-Note: Middleware runs ~before~ the handler. To catch errors ~during~ handler execution, wrap your handler logic in try-except blocks.
+~@handle_errors~ goes below ~@liveview_handler~, so the registered handler is the wrapped one.
 
 ** Logging Best Practices
 
@@ -292,16 +294,17 @@ logger = logging.getLogger(__name__)
 @liveview_handler("important_operation")
 def important_operation(consumer, content):
     user = consumer.scope.get("user")
+    user_id = user.id if user and user.is_authenticated else "anonymous"
 
     # Log the operation attempt
-    logger.info(f"User {user.id if user else 'anonymous'} attempting operation")
+    logger.info(f"User {user_id} attempting operation")
 
     try:
         # Perform operation
         result = perform_operation()
 
         # Log success
-        logger.info(f"Operation successful for user {user.id if user else 'anonymous'}")
+        logger.info(f"Operation successful for user {user_id}")
 
         send(consumer, {
             "target": "#result",
@@ -309,14 +312,14 @@ def important_operation(consumer, content):
         })
     except ValueError as e:
         # Log validation errors as warnings
-        logger.warning(f"Validation error for user {user.id if user else 'anonymous'}: {e}")
+        logger.warning(f"Validation error for user {user_id}: {e}")
         send(consumer, {
             "target": "#result",
             "html": f"<p class='error'>Invalid input: {e}</p>"
         })
     except Exception as e:
         # Log unexpected errors as errors
-        logger.error(f"Unexpected error for user {user.id if user else 'anonymous'}: {e}", exc_info=True)
+        logger.error(f"Unexpected error for user {user_id}: {e}", exc_info=True)
         send(consumer, {
             "target": "#result",
             "html": "<p class='error'>An unexpected error occurred</p>"
@@ -360,31 +363,35 @@ The client will automatically receive:
 
 *** Handling Errors on the Client
 
-Detect and display errors sent from the server:
+Detect and display errors sent from the server. ~window.myWebSocket~ is created by ~liveview.min.js~, which is loaded with ~defer~, so wait for ~DOMContentLoaded~:
 
 #+BEGIN_SRC html
 <div id="result"></div>
 <div id="error-display" class="error" style="display: none;"></div>
 
 <script>
-    // Listen for error messages
-    window.myWebSocket.addEventListener('message', (event) => {
-        const data = JSON.parse(event.data);
+    document.addEventListener('DOMContentLoaded', () => {
+        // Listen for error messages
+        window.myWebSocket.addEventListener('message', (event) => {
+            const data = JSON.parse(event.data);
 
-        if (data.error) {
-            // Show error to user
-            const errorDiv = document.getElementById('error-display');
-            errorDiv.textContent = `Error: ${data.error}`;
-            errorDiv.style.display = 'block';
+            if (data.error) {
+                // Show error to user
+                const errorDiv = document.getElementById('error-display');
+                errorDiv.textContent = `Error: ${data.error}`;
+                errorDiv.style.display = 'block';
 
-            // Hide after 5 seconds
-            setTimeout(() => {
-                errorDiv.style.display = 'none';
-            }, 5000);
-        }
+                // Hide after 5 seconds
+                setTimeout(() => {
+                    errorDiv.style.display = 'none';
+                }, 5000);
+            }
+        });
     });
 </script>
 #+END_SRC
+
+Note: ~window.myWebSocket~ is replaced by a new ~WebSocket~ when the connection is re-established, so a listener added this way stops receiving messages after a reconnection.
 
 *** Custom Error Responses
 

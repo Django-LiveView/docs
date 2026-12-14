@@ -7,12 +7,12 @@
 :NAVIGATOR-ACTIVE: docs
 :END:
 
-Deploying Django LiveView requires an ASGI server (like Uvicorn or Daphne), Redis for the channel layer, and proper WebSocket support.
+Deploying Django LiveView requires an ASGI server (like Uvicorn), a way to share messages between processes, and proper WebSocket support. The configuration depends on the transport you installed (see [[#/docs/install/][Install]]): sections that only apply to one of them say so.
 
 ** Production Requirements
 
-- **ASGI Server**: Uvicorn, Daphne, or Hypercorn
-- **Redis**: For channel layer (shared state between workers)
+- **ASGI Server**: Uvicorn (recommended), Hypercorn, Granian or Daphne
+- **Messages between processes**: with django-asgi-realtime, a ~PUBSUB~ backend (SQLite on one machine; Redis or PostgreSQL across machines). With Django Channels, Redis for the channel layer
 - **WebSocket Support**: Reverse proxy must support WebSockets (Nginx, Caddy, Traefik)
 - **Process Manager**: Supervisor, systemd, or Docker
 - **SSL/TLS**: Required for ~wss://~ connections in production
@@ -43,6 +43,8 @@ uvicorn myproject.asgi:application --host 0.0.0.0 --port 8000 --workers 4 \
 
 ~--workers~ makes every process listen on the same socket, and the kernel spreads long-lived connections unevenly (in our tests, 531 connections on one worker and 77 on another). A broadcast takes as long as the busiest worker. For many concurrent clients, run one single-process Uvicorn per CPU core, each on its own port, and let Nginx balance them (see Scaling below).
 
+With django-asgi-realtime, ~pip install "django-asgi-realtime[server]"~ already installs Uvicorn.
+
 ** Using Daphne
 
 Install Daphne:
@@ -57,7 +59,52 @@ Run Daphne:
 daphne -b 0.0.0.0 -p 8000 myproject.asgi:application
 #+END_SRC
 
-** Redis Configuration for Production
+Daphne works with both transports, but it is slower than Uvicorn and does not negotiate WebSocket compression. With django-asgi-realtime, a refused handshake always reaches the client as a 403 behind Daphne, instead of Django's response (404, 302...).
+
+** Pub/Sub Configuration (django-asgi-realtime)
+
+The default ~PUBSUB~ keeps messages in memory, so each process only sees its own connections. As soon as you run more than one process (or send from a worker or a management command), choose a backend that crosses them:
+
+| Deployment | Backend |
+|---|---|
+| Development, tests or a single process | ~MemoryPubSub~ (the default) |
+| One machine, several processes, no extra services | ~SQLitePubSub~ (its own file) |
+| Several machines with Redis | ~RedisPubSub~ |
+| Several machines with PostgreSQL and no Redis | ~PostgresPubSub~ |
+| Any database Django supports, nothing else available | ~DatabasePubSub~ (polling) |
+
+#+BEGIN_SRC python
+# settings.py
+import os
+
+# One machine, several processes, no extra services
+PUBSUB = {
+    "default": {
+        "BACKEND": "django_asgi_realtime.pubsub.backends.sqlite.SQLitePubSub",
+        "LOCATION": BASE_DIR / "pubsub.sqlite3",
+    }
+}
+
+# Several machines (pip install "django-asgi-realtime[redis]")
+PUBSUB = {
+    "default": {
+        "BACKEND": "django_asgi_realtime.pubsub.backends.redis.RedisPubSub",
+        "LOCATION": os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0"),
+    }
+}
+
+LIVEVIEW_TRANSPORT = "realtime"
+#+END_SRC
+
+LiveView uses the ~default~ alias; set ~LIVEVIEW_PUBSUB~ to use another one. Options of every backend are in the [[https://github.com/tanrax/django-asgi-realtime#choosing-the-pubsub][django-asgi-realtime documentation]].
+
+Other things to check in production:
+
+- **Origin**: every WebSocket's ~Origin~ is validated with Django's CSRF rules, scheme included. Behind a proxy, set ~SECURE_PROXY_SSL_HEADER~ so Django knows the connection is ~wss://~, or list every origin that opens a WebSocket (subdomains included) in ~CSRF_TRUSTED_ORIGINS~. Otherwise the handshake is refused with 403.
+- **Middleware**: all of ~MIDDLEWARE~ runs on the handshake and must be async-capable. A middleware that assumes an HTTP request can check ~hasattr(request, "websocket")~. To leave some out of WebSockets, list the ones to use in ~REALTIME["MIDDLEWARE"]~.
+- **Threads and database connections**: handlers of every connection share ~REALTIME["THREAD_POOL_SIZE"]~ threads (8 by default), which also bounds the database connections each process opens for them. With 16 processes, that is up to 128 connections on top of the HTTP ones.
+
+** Redis Configuration for Production (Django Channels)
 
 Update ~settings.py~ for production Redis:
 
@@ -69,7 +116,8 @@ CHANNEL_LAYERS = {
         "CONFIG": {
             "hosts": [
                 {
-                    "address": ("redis", 6379),  # Redis hostname
+                    "host": "redis",  # Redis hostname
+                    "port": 6379,
                     "password": "your-redis-password",
                     "db": 0,
                 }
@@ -129,60 +177,65 @@ events {
     worker_connections 16384;
 }
 
-upstream django {
-    server 127.0.0.1:8000;
-}
+http {
+    include /etc/nginx/mime.types;
 
-server {
-    listen 80;
-    server_name example.com;
-
-    # Redirect HTTP to HTTPS
-    return 301 https://$server_name$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name example.com;
-
-    ssl_certificate /path/to/cert.pem;
-    ssl_certificate_key /path/to/key.pem;
-
-    # Static files
-    location /static/ {
-        alias /path/to/static/;
-        expires 30d;
-        add_header Cache-Control "public, immutable";
+    upstream django {
+        server 127.0.0.1:8000;  # web:8000 with the compose.yaml below
     }
 
-    location /media/ {
-        alias /path/to/media/;
-        expires 7d;
+    server {
+        listen 80;
+        server_name example.com;
+
+        # Redirect HTTP to HTTPS
+        return 301 https://$server_name$request_uri;
     }
 
-    # WebSocket support
-    location /ws/ {
-        proxy_pass http://django;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+    server {
+        listen 443 ssl;
+        http2 on;
+        server_name example.com;
 
-        # Increase timeout for long-lived connections
-        proxy_read_timeout 86400;
-        proxy_send_timeout 86400;
-    }
+        ssl_certificate /path/to/cert.pem;
+        ssl_certificate_key /path/to/key.pem;
 
-    # Regular HTTP requests
-    location / {
-        proxy_pass http://django;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        # Static files
+        location /static/ {
+            alias /path/to/static/;
+            expires 30d;
+            add_header Cache-Control "public, immutable";
+        }
+
+        location /media/ {
+            alias /path/to/media/;
+            expires 7d;
+        }
+
+        # WebSocket support
+        location /ws/ {
+            proxy_pass http://django;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+
+            # Increase timeout for long-lived connections
+            proxy_read_timeout 86400;
+            proxy_send_timeout 86400;
+        }
+
+        # Regular HTTP requests
+        location / {
+            proxy_pass http://django;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
     }
 }
 #+END_SRC
@@ -192,7 +245,7 @@ server {
 ~Dockerfile~:
 
 #+BEGIN_SRC dockerfile
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 WORKDIR /app
 
@@ -213,16 +266,14 @@ EXPOSE 8000
 CMD ["uvicorn", "myproject.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--ws-per-message-deflate", "false"]
 #+END_SRC
 
-~docker-compose.yml~:
+~compose.yaml~:
 
 #+BEGIN_SRC yaml
-version: '3.8'
-
 services:
   redis:
     image: redis:7-alpine
     restart: always
-    # The channel layer is ephemeral (messages expire in seconds): no persistence
+    # Pub/sub and channel layer messages are ephemeral: no persistence
     command: redis-server --requirepass your-redis-password --save "" --appendonly no
 
   web:
@@ -309,16 +360,29 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 DEBUG = os.environ.get("DJANGO_DEBUG", "False") == "True"
 
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
+# django-asgi-realtime validates the Origin of WebSockets against these too
+CSRF_TRUSTED_ORIGINS = [
+    origin for origin in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if origin
+]
 
+# django-asgi-realtime
+REDIS_PASSWORD = os.environ.get("REDIS_PASSWORD", "")
+REDIS_HOST = os.environ.get("REDIS_HOST", "127.0.0.1")
+PUBSUB = {
+    "default": {
+        "BACKEND": "django_asgi_realtime.pubsub.backends.redis.RedisPubSub",
+        "LOCATION": f"redis://:{REDIS_PASSWORD}@{REDIS_HOST}:6379/0",
+    }
+}
+
+# Django Channels
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
             "hosts": [{
-                "address": (
-                    os.environ.get("REDIS_HOST", "127.0.0.1"),
-                    int(os.environ.get("REDIS_PORT", 6379))
-                ),
+                "host": os.environ.get("REDIS_HOST", "127.0.0.1"),
+                "port": int(os.environ.get("REDIS_PORT", 6379)),
                 "password": os.environ.get("REDIS_PASSWORD"),
             }],
         },
@@ -331,15 +395,17 @@ CHANNEL_LAYERS = {
 1. **Raise the limits first**: ~worker_connections~ and ~worker_rlimit_nofile~ in Nginx, ~nofile~ in every container or service. The defaults stop you at a few hundred or a few thousand WebSockets, long before Python does
 2. **Disable WebSocket compression** (~--ws-per-message-deflate false~): 5 times less memory per connection
 3. **One process per physical CPU core**, balanced by Nginx with ~least_conn~ (not ~--workers~, which spreads connections unevenly). The ~cores * 2 + 1~ rule is for synchronous HTTP workers and does not apply to WebSockets
-4. **Use ~AsyncLiveViewConsumer~** (~LIVEVIEW_ASYNC_CONSUMER = True~) and **~RedisPubSubChannelLayer~** for many clients or frequent broadcasts
-5. **Keep handlers fast**: move slow work (heavy queries, external APIs) to a background task, because handlers of one process share a single thread
+4. **For many clients or frequent broadcasts**: use django-asgi-realtime, or with Django Channels, ~AsyncLiveViewConsumer~ (~LIVEVIEW_ASYNC_CONSUMER = True~) and ~RedisPubSubChannelLayer~
+5. **Keep handlers fast**: move slow work (heavy queries, external APIs) to a background task that sends the result when it finishes. With Channels, synchronous handlers of one process share a single thread; with django-asgi-realtime, ~THREAD_POOL_SIZE~ threads
 6. **Configure WebSocket timeouts**: ~proxy_read_timeout~ longer than the ping interval of the ASGI server (20 s in Uvicorn)
-7. **Do not enable Redis persistence** for the channel layer: its messages expire in seconds, so ~appendonly~ only adds disk writes
+7. **Do not enable Redis persistence** for the pub/sub or the channel layer: their messages are ephemeral, so ~appendonly~ only adds disk writes
 8. **Use connection pooling** for the database and **monitor Redis memory**
 
 HTTP/2 in Nginx speeds up regular HTTP requests but not WebSockets: Nginx does not support WebSockets over HTTP/2, so each one keeps its own connection.
 
 ** Scaling
+
+*** Django Channels
 
 Numbers from load tests of the stack above (Django 6, Channels 4.3, Redis, Uvicorn, Nginx) on an 8-core laptop, with 2 KB HTML messages. Scripts and raw data: [[https://git.andros.dev/andros/django-channels-scaling-lab][django-channels-scaling-lab]].
 
@@ -380,7 +446,19 @@ upstream django {
 }
 #+END_SRC
 
-In our tests, each doubling of processes halved the broadcast time. Beyond one machine, put a load balancer in front of several servers sharing the same Redis: the channel layer already delivers messages across them.
+In our tests, each doubling of processes halved the broadcast time. Beyond one machine, put a load balancer in front of several servers sharing the same Redis: the channel layer (or the pub/sub of django-asgi-realtime) already delivers messages across them. The same layout of one process per core applies to both transports.
+
+*** django-asgi-realtime
+
+Load tests with 2,000 clients receiving 2 KB of HTML five times per second, on Uvicorn:
+
+| Sent from | LiveView 2.6.3 + Channels (best case) | LiveView 3.0 + django-asgi-realtime |
+|---|---|---|
+| A handler | 36% delivered, p50 5.2 s | **100%, p50 27 ms** |
+| A background thread | 20% delivered, p50 5.7 s | **100%, p50 27 ms** |
+| A separate worker (Redis) | 100%, p50 325 ms | **100%, p50 29 ms** |
+
+A broadcast is encoded once per process, however many clients receive it, instead of going through the channel layer once per connection.
 
 ** Monitoring
 
@@ -419,7 +497,7 @@ Monitor key metrics:
 
 - ✓ Use HTTPS/WSS in production
 - ✓ Set ~ALLOWED_HOSTS~ correctly
-- ✓ Use ~AllowedHostsOriginValidator~ in ASGI
+- ✓ Validate the ~Origin~: ~AllowedHostsOriginValidator~ in ~asgi.py~ with Django Channels; ~ALLOWED_HOSTS~ and ~CSRF_TRUSTED_ORIGINS~ with django-asgi-realtime (on by default)
 - ✓ Enable Redis password authentication
 - ✓ Set proper CORS headers if needed
 - ✓ Use authentication middleware for protected handlers
@@ -431,7 +509,7 @@ Monitor key metrics:
 
 To scale beyond one server:
 
-1. **Use external Redis** (not Redis on the same server)
+1. **Use external Redis** (not Redis on the same server), or PostgreSQL as the pub/sub of django-asgi-realtime
 2. **Share sessions** across servers (database or Redis sessions)
 3. **Load balance** WebSocket connections (sticky sessions not required)
 4. **Use Redis Sentinel or Cluster** for Redis high availability

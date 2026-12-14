@@ -37,7 +37,7 @@ def my_handler(consumer, content):
 Send data to the client(s).
 
 **Parameters:**
-- ~consumer~ (WebsocketConsumer): The WebSocket consumer instance
+- ~consumer~ (WebsocketConsumer): The WebSocket consumer instance. It can be ~None~ when ~broadcast=True~
 - ~data~ (dict): Dictionary containing the update instructions
 - ~broadcast~ (bool, optional): If True, send to all connected clients. Default: False
 
@@ -87,9 +87,11 @@ send(consumer, {
     "title": "New Page - My Site"
 })
 
-# Execute JavaScript
+# Execute JavaScript (a <script> in the HTML runs once it is inserted)
 send(consumer, {
-    "script": "console.log('Hello from server');"
+    "target": "#container",
+    "html": "<script>console.log('Hello from server');</script>",
+    "append": True
 })
 
 # Broadcast to all users
@@ -256,9 +258,11 @@ print(liveview_registry.list_functions())  # []
 
 ** Routing
 
+The routing helpers depend on the transport. With Django Channels they live in ~liveview.routing~ and go in ~asgi.py~; with django-asgi-realtime, ~liveview.realtime.liveview_path()~ goes in ~urls.py~.
+
 *** ~get_liveview_urlpatterns()~
 
-Get URL patterns for WebSocket routing.
+Django Channels. Get URL patterns for WebSocket routing.
 
 **Returns:** List of URL patterns
 
@@ -275,7 +279,7 @@ application = URLRouter(
 
 *** ~get_liveview_path(route, consumer=None)~
 
-Get a single URL pattern, with a custom route or consumer.
+Django Channels. Get a single URL pattern, with a custom route or consumer.
 
 **Parameters:**
 - ~route~ (str, optional): URL route. It must capture ~room_name~. Defaults to ~ws/liveview/<str:room_name>/~
@@ -292,24 +296,97 @@ websocket_urlpatterns = [
 ]
 #+END_SRC
 
+*** ~liveview_path(route, consumer)~
+
+django-asgi-realtime. The WebSocket route for ~urls.py~.
+
+**Parameters:**
+- ~route~ (str, optional): URL route. It must capture ~room_name~. Defaults to ~ws/liveview/<str:room_name>/~
+- ~consumer~ (class, optional): a subclass of ~RealtimeLiveViewConsumer~. Defaults to ~RealtimeLiveViewConsumer~
+
+**Example:**
+
+#+BEGIN_SRC python
+# urls.py
+from django.urls import path
+from liveview.realtime import liveview_path
+
+from myapp.consumers import PresenceConsumer
+
+urlpatterns = [
+    liveview_path(consumer=PresenceConsumer),
+    # ...
+]
+#+END_SRC
+
 ** Consumers
 
 *** ~LiveViewConsumer~
 
-Default consumer, synchronous. Handlers run directly in it. Django Channels runs every synchronous consumer of a process in one shared thread, so a slow handler delays the other connections of that process.
+Django Channels (~liveview.consumers~). Default consumer, synchronous. Handlers run directly in it. Django Channels runs every synchronous consumer of a process in one shared thread, so a slow handler delays the other connections of that process.
 
 *** ~AsyncLiveViewConsumer~
 
-Asynchronous consumer with the same handler API. Handlers stay synchronous (they can use the ORM) and run in a worker thread, while replies and broadcasts are delivered on the event loop. In load tests with 5,000 clients, a broadcast went from 1,027 ms to 245 ms (median). Recommended for many concurrent clients or frequent broadcasts.
+Django Channels (~liveview.consumers~). Asynchronous consumer with the same handler API. Handlers stay synchronous (they can use the ORM) and run in a worker thread, while replies and broadcasts are delivered on the event loop. In load tests with 5,000 clients, a broadcast went from 1,027 ms to 245 ms (median). Recommended for many concurrent clients or frequent broadcasts.
 
 Inside a handler, send with ~send()~ or ~consumer.send_to_group()~ / ~consumer.broadcast_to_all()~, as usual. ~consumer.send_json()~ is a coroutine in this consumer. From async code use ~await consumer.asend_to_group()~ and ~await consumer.abroadcast_to_all()~.
+
+*** ~RealtimeLiveViewConsumer~
+
+django-asgi-realtime (~liveview.realtime~). Same handler API as the others. Handlers stay synchronous and run in the bounded thread pool of django-asgi-realtime (~REALTIME["THREAD_POOL_SIZE"]~, 8 by default), shared by every connection of the process, so they can use the ORM and one slow handler does not stop the rest. Replies are sent on the event loop.
+
+Each connection joins up to three groups, which are pub/sub topics: its room (~room_<room_name>~), the broadcast group and, for authenticated users, ~user_<pk>~.
+
+| Attribute or method | Description |
+|---|---|
+| ~scope~ | A Channels-style scope: ~user~, ~session~, ~url_route~ and the ASGI scope keys (~headers~, ~path~...) |
+| ~request~, ~websocket~ | The Django request of the handshake and the django-asgi-realtime connection |
+| ~room_name~, ~room_group_name~, ~user_group_name~ | The room and the groups of this connection |
+| ~send_to_group(group, message)~, ~broadcast_to_all(message)~ | Synchronous, for handlers and the threads they start |
+| ~await asend_to_group(group, message)~, ~await abroadcast_to_all(message)~ | For async code |
+| ~await send_json(data)~ | A coroutine; ~send()~ calls it for you from handler threads |
+| ~liveview_groups()~ | The groups the connection subscribes to. Override it to add your own |
+| ~liveview_loop~ | The event loop that serves the connection |
+
+Subclass it to run code on connect and disconnect:
+
+#+BEGIN_SRC python
+from liveview.realtime import RealtimeLiveViewConsumer
+
+class MyConsumer(RealtimeLiveViewConsumer):
+    async def connect(self):
+        await super().connect()
+        # ... the connection is accepted and subscribed
+
+    async def disconnect(self, code):
+        # ... the client left
+        await super().disconnect(code)
+#+END_SRC
+
+** Sending without a Consumer
+
+django-asgi-realtime only (~liveview.realtime~). Synchronous functions that work in a handler, in a thread started by one, in a task worker or in a management command. To reach clients connected to another process, ~PUBSUB~ must use a backend that crosses processes. Inside the event loop they raise ~RuntimeError~: use ~await apublish_to_group()~.
+
+| Function | Sends to |
+|---|---|
+| ~broadcast(data)~ | Every connected client (the broadcast group) |
+| ~send_to_room(room_name, data)~ | Every client in a room |
+| ~send_to_user(user, data)~ | Every connection of a user (a user or its primary key) |
+| ~publish_to_group(group, data)~ | Any LiveView group |
+| ~await apublish_to_group(group, data)~ | Any LiveView group, from async code |
+
+~room_group(room_name)~ and ~user_group(pk)~ return the group names.
+
+With Django Channels, use ~send(None, data, broadcast=True)~, which goes through the channel layer.
 
 ** Settings
 
 | Setting | Default | Description |
 |---|---|---|
-| ~LIVEVIEW_ASYNC_CONSUMER~ | ~False~ | Use ~AsyncLiveViewConsumer~ in the routing helpers |
-| ~LIVEVIEW_BROADCAST_GROUP~ | ~"broadcast"~ | Group every connection joins to receive broadcasts. ~None~ disables it: connections skip one ~group_add~ and one ~group_discard~, and broadcasting to all is not available |
+| ~LIVEVIEW_TRANSPORT~ | ~"channels"~ | ~"realtime"~ makes ~send(None, data, broadcast=True)~ publish through django-asgi-realtime instead of the channel layer |
+| ~LIVEVIEW_PUBSUB~ | ~"default"~ | django-asgi-realtime: alias of the ~PUBSUB~ backend used by LiveView |
+| ~LIVEVIEW_ASYNC_CONSUMER~ | ~False~ | Django Channels: use ~AsyncLiveViewConsumer~ in the routing helpers |
+| ~LIVEVIEW_BROADCAST_GROUP~ | ~"broadcast"~ | Group every connection joins to receive broadcasts. ~None~ disables it: connections skip joining it, and broadcasting to all is not available |
 
 ** Frontend Attributes
 
@@ -454,7 +531,7 @@ On a ~<script>~ tag: run it when the HTML arrives, but not again when the browse
 
 ** Consumer Scope
 
-The ~consumer~ parameter provides access to connection metadata:
+The ~consumer~ parameter provides access to connection metadata. It works the same with both transports: with Django Channels, ~user~ and ~session~ come from ~AuthMiddlewareStack~; with django-asgi-realtime, from your ~MIDDLEWARE~.
 
 #+BEGIN_SRC python
 @liveview_handler("example")

@@ -9,40 +9,64 @@
 
 Welcome to the quick start. Here you will learn how to create your first real-time SPA using Django LiveView. I assume you have a basic understanding of Django and Python.
 
-This guide provides two paths: a quick one without Redis for immediate testing, and a production-ready path with Redis.
+This guide provides two paths, one for each transport Django LiveView can run on. The rest of the tutorial (templates, handlers and views) is the same for both:
+
+- *Option A: django-asgi-realtime*. Python 3.12+ and Django 6.1+. No Redis, no ASGI router: ~runserver~ serves the WebSockets.
+- *Option B: Django Channels*. Python 3.10+ and Django 4.2+.
+
+Not sure which one? See [[#/docs/install/][Choose a transport]].
 
 ** Step 0: Prerequisites
 
 Before starting, ensure you have:
-- Python 3.10 or higher
-- Django 4.2 or higher
+- Python 3.12 or higher and Django 6.1 or higher (Option A), or Python 3.10 and Django 4.2 or higher (Option B)
 - A Django project created (if not: ~django-admin startproject myproject~)
 - A Django app created (if not: ~python manage.py startapp app~)
 
 ** Step 1: Installation
 
-*** Option A: Quick start (without Redis)
-
-For testing purposes only. Not suitable for production.
+*** Option A: django-asgi-realtime
 
 #+BEGIN_SRC sh
-pip install "django-liveview<3" channels "uvicorn[standard]"
+pip install "django-liveview[realtime]" "django-asgi-realtime[server]"
 #+END_SRC
 
-*** Option B: Production ready (with Redis)
-
-Recommended for development and production environments.
+*** Option B: Django Channels
 
 #+BEGIN_SRC sh
-pip install "django-liveview<3" channels channels-redis "uvicorn[standard]" redis
+pip install "django-liveview[channels]" "uvicorn[standard]"
 #+END_SRC
 
-You'll also need Redis running:
+The ~channels~ extra installs ~channels~ and ~channels-redis~. For production you'll also need Redis running:
 - **Linux/Mac**: ~redis-server~
 - **Docker**: ~docker run -d -p 6379:6379 redis:alpine~
 - **Windows**: Use Docker or WSL
 
 ** Step 2: Configure Django
+
+*** Option A: django-asgi-realtime
+
+Add to your ~settings.py~:
+
+#+BEGIN_SRC python
+# settings.py
+INSTALLED_APPS = [
+    "django_asgi_realtime",  # before django.contrib.staticfiles, for runserver
+    "liveview",
+    "app",  # Your app
+    # ... other Django apps
+]
+
+# ASGI configuration
+ASGI_APPLICATION = "myproject.asgi.application"
+
+# Broadcasts without a consumer go through django-asgi-realtime
+LIVEVIEW_TRANSPORT = "realtime"
+#+END_SRC
+
+Messages travel in memory by default, which is all you need for this tutorial. For production with several processes, configure ~PUBSUB~ (see [[#/docs/deployment/][Deployment]]).
+
+*** Option B: Django Channels
 
 Add to your ~settings.py~:
 
@@ -59,11 +83,9 @@ INSTALLED_APPS = [
 ASGI_APPLICATION = "myproject.asgi.application"
 #+END_SRC
 
-*** Channel Layer Configuration
+Then choose a channel layer.
 
-Choose one option:
-
-*Option A: Without Redis (testing only)*
+*Without Redis (testing only)*
 
 #+BEGIN_SRC python
 # settings.py
@@ -74,9 +96,9 @@ CHANNEL_LAYERS = {
 }
 #+END_SRC
 
-**Limitations**: Only works with ~runserver~, not cross-process, not production-ready.
+**Limitations**: Only works with a single process, not production-ready.
 
-*Option B: With Redis (recommended)*
+*With Redis (recommended)*
 
 #+BEGIN_SRC python
 # settings.py
@@ -90,7 +112,26 @@ CHANNEL_LAYERS = {
 }
 #+END_SRC
 
-** Step 3: Setup ASGI routing
+** Step 3: Setup ASGI
+
+*** Option A: django-asgi-realtime
+
+Replace ~myproject/asgi.py~:
+
+#+BEGIN_SRC python
+# myproject/asgi.py
+import os
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+
+from django_asgi_realtime.asgi import get_asgi_application  # noqa: E402
+
+application = get_asgi_application()
+#+END_SRC
+
+The WebSocket route goes in ~myproject/urls.py~, in Step 6.
+
+*** Option B: Django Channels
 
 Create or update ~myproject/asgi.py~:
 
@@ -220,6 +261,37 @@ urlpatterns = [
 ]
 #+END_SRC
 
+*Option A (django-asgi-realtime)*: add the WebSocket route too:
+
+#+BEGIN_SRC python
+# myproject/urls.py
+from django.contrib import admin
+from django.urls import path, include
+from liveview.realtime import liveview_path
+
+urlpatterns = [
+    liveview_path(),  # ws/liveview/<str:room_name>/
+    path('admin/', admin.site.urls),
+    path('', include('app.urls')),
+]
+#+END_SRC
+
+*Option B (Django Channels)*: Uvicorn does not serve static files, so let Django serve ~liveview.min.js~ while ~DEBUG = True~:
+
+#+BEGIN_SRC python
+# myproject/urls.py
+from django.contrib import admin
+from django.contrib.staticfiles.urls import staticfiles_urlpatterns
+from django.urls import path, include
+
+urlpatterns = [
+    path('admin/', admin.site.urls),
+    path('', include('app.urls')),
+]
+
+urlpatterns += staticfiles_urlpatterns()
+#+END_SRC
+
 Create the page template ~app/templates/hello_page.html~:
 
 #+BEGIN_SRC html
@@ -247,11 +319,19 @@ Create the page template ~app/templates/hello_page.html~:
 #+BEGIN_SRC sh
 # Run migrations
 python manage.py migrate
+#+END_SRC
 
-# Collect static files (for liveview.min.js)
-python manage.py collectstatic --noinput
+In development, ~liveview.min.js~ is served from the package, so there is no need for ~collectstatic~. In production, set ~STATIC_ROOT~ and run ~python manage.py collectstatic~.
 
-# Run Django with Uvicorn (ASGI server)
+*Option A (django-asgi-realtime)*: ~runserver~ serves HTTP and WebSockets, with Uvicorn and the autoreloader:
+
+#+BEGIN_SRC sh
+python manage.py runserver
+#+END_SRC
+
+*Option B (Django Channels)*: run an ASGI server:
+
+#+BEGIN_SRC sh
 uvicorn myproject.asgi:application --reload
 #+END_SRC
 

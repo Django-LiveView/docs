@@ -69,9 +69,72 @@ class ArticleHandlerTest(TestCase):
             self.assertIn("not found", html.lower())
 #+END_SRC
 
-** Integration Testing with WebSocket Client
+** Integration Testing with django-asgi-realtime
 
-Test the full WebSocket flow using Django Channels testing utilities:
+django-asgi-realtime includes ~WebsocketTestClient~, which runs your application in-process, without a server, and works inside Django's ~TestCase~: async tests see the test transaction, and the client can log in a user.
+
+#+BEGIN_SRC python
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django_asgi_realtime.testing import WebsocketTestClient
+
+User = get_user_model()
+
+
+class LiveViewIntegrationTest(TestCase):
+    async def test_say_hello(self):
+        client = WebsocketTestClient()
+
+        async with client.connect("/ws/liveview/test-room/") as ws:
+            await ws.send_json({
+                "function": "say_hello",
+                "form": {"name": "Django"},
+                "data": {},
+            })
+            response = await ws.receive_json(timeout=1)
+
+        self.assertEqual(response["target"], "#greeting")
+        self.assertIn("Hello, Django", response["html"])
+
+    async def test_broadcast_to_all_users(self):
+        client = WebsocketTestClient()
+
+        async with (
+            client.connect("/ws/liveview/room-1/") as user1,
+            client.connect("/ws/liveview/room-2/") as user2,
+        ):
+            await user1.send_json({
+                "function": "notify_all",
+                "form": {"message": "Hello everyone!"},
+                "data": {},
+            })
+            response1 = await user1.receive_json(timeout=1)
+            response2 = await user2.receive_json(timeout=1)
+
+        self.assertIn("Hello everyone!", response1["html"])
+        self.assertIn("Hello everyone!", response2["html"])
+
+    async def test_authenticated_handler(self):
+        user = await User.objects.acreate_user(username="testuser", password="testpass123")
+        client = WebsocketTestClient()
+        await client.aforce_login(user)  # consumer.scope["user"] is this user
+
+        async with client.connect("/ws/liveview/user-room/") as ws:
+            await ws.send_json({
+                "function": "delete_article",
+                "data": {"article_id": "123"},
+                "form": {},
+            })
+            response = await ws.receive_json(timeout=1)
+
+        self.assertNotIn("must be logged in", response["html"].lower())
+#+END_SRC
+
+Without a ~PUBSUB~ setting in your test settings, messages travel in memory, so no Redis is needed.
+
+** Integration Testing with Django Channels
+
+Test the full WebSocket flow using Django Channels testing utilities. ~AllowedHostsOriginValidator~ in ~asgi.py~ refuses connections without an ~Origin~ header, so the communicator sends one for ~testserver~, the host Django adds to ~ALLOWED_HOSTS~ during tests:
 
 #+BEGIN_SRC python
 from channels.testing import WebsocketCommunicator
@@ -84,7 +147,8 @@ class LiveViewIntegrationTest(TransactionTestCase):
         # Create WebSocket communicator
         communicator = WebsocketCommunicator(
             application,
-            "/ws/liveview/test-room/"
+            "/ws/liveview/test-room/",
+            headers=[(b"origin", b"http://testserver")],
         )
 
         # Connect
@@ -115,7 +179,8 @@ class LiveViewIntegrationTest(TransactionTestCase):
 
         communicator = WebsocketCommunicator(
             application,
-            "/ws/liveview/test-room/"
+            "/ws/liveview/test-room/",
+            headers=[(b"origin", b"http://testserver")],
         )
 
         connected, _ = await communicator.connect()
@@ -136,12 +201,12 @@ class LiveViewIntegrationTest(TransactionTestCase):
         self.assertIn("error", response["html"].lower())
 
         # Verify article was not created
-        self.assertEqual(Article.objects.count(), 0)
+        self.assertEqual(await Article.objects.acount(), 0)
 
         await communicator.disconnect()
 #+END_SRC
 
-** Testing Broadcasting
+** Testing Broadcasting with Django Channels
 
 Test that handlers broadcast to all connected users:
 
@@ -155,11 +220,13 @@ class BroadcastTest(TransactionTestCase):
         # Connect multiple users
         user1 = WebsocketCommunicator(
             application,
-            "/ws/liveview/room-1/"
+            "/ws/liveview/room-1/",
+            headers=[(b"origin", b"http://testserver")],
         )
         user2 = WebsocketCommunicator(
             application,
-            "/ws/liveview/room-1/"
+            "/ws/liveview/room-1/",
+            headers=[(b"origin", b"http://testserver")],
         )
 
         await user1.connect()
@@ -185,7 +252,7 @@ class BroadcastTest(TransactionTestCase):
         await user2.disconnect()
 #+END_SRC
 
-** Testing with Authenticated Users
+** Testing with Authenticated Users with Django Channels
 
 Test handlers that require authentication:
 
@@ -194,6 +261,7 @@ from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase
 from channels.db import database_sync_to_async
+from myproject.asgi import application
 
 User = get_user_model()
 
@@ -209,6 +277,7 @@ class AuthenticatedHandlerTest(TransactionTestCase):
         communicator = WebsocketCommunicator(
             application,
             "/ws/liveview/user-room/",
+            headers=[(b"origin", b"http://testserver")],
         )
         communicator.scope["user"] = user
 
@@ -265,7 +334,8 @@ class MiddlewareTest(TestCase):
         User = get_user_model()
 
         # Create mock consumer with authenticated user
-        user = User(username="testuser", is_authenticated=True)
+        # (is_authenticated is always True for a User instance)
+        user = User(username="testuser")
         consumer = Mock()
         consumer.scope = {"user": user}
 
@@ -280,16 +350,63 @@ class MiddlewareTest(TestCase):
 
 ** End-to-End Testing with Selenium
 
-Test the full user experience including JavaScript:
+Test the full user experience including JavaScript. Django's ~StaticLiveServerTestCase~ runs a WSGI server, which does not serve WebSockets, so the live server has to be an ASGI one:
+
+- *With Django Channels*, use ~ChannelsLiveServerTestCase~. It needs ~daphne~ installed and a test database on disk (~"TEST": {"NAME": BASE_DIR / "test_db.sqlite3"}~ in ~DATABASES["default"]~), not in memory.
+- *With django-asgi-realtime*, run your application with Uvicorn in a thread:
 
 #+BEGIN_SRC python
-from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+# myapp/tests/live_server.py
+import socket
+import threading
+import time
+
+import uvicorn
+from django.contrib.staticfiles.handlers import ASGIStaticFilesHandler
+from django.test import TransactionTestCase
+
+from myproject.asgi import application
+
+
+class AsgiLiveServerTestCase(TransactionTestCase):
+    """Serves the ASGI application with Uvicorn, like LiveServerTestCase."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        cls.live_server_url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        config = uvicorn.Config(ASGIStaticFilesHandler(application), lifespan="off")
+        cls.server = uvicorn.Server(config)
+        cls.server_thread = threading.Thread(
+            target=cls.server.run, kwargs={"sockets": [sock]}, daemon=True
+        )
+        cls.server_thread.start()
+        while not cls.server.started:
+            time.sleep(0.05)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.should_exit = True
+        cls.server_thread.join()
+        super().tearDownClass()
+#+END_SRC
+
+The test is the same with both:
+
+#+BEGIN_SRC python
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
-class E2ETest(StaticLiveServerTestCase):
+# Django Channels
+from channels.testing import ChannelsLiveServerTestCase as LiveServerTestCase
+# django-asgi-realtime
+# from myapp.tests.live_server import AsgiLiveServerTestCase as LiveServerTestCase
+
+class E2ETest(LiveServerTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -316,13 +433,13 @@ class E2ETest(StaticLiveServerTestCase):
         )
         button.click()
 
-        # Wait for update
-        greeting = WebDriverWait(self.driver, 5).until(
-            EC.presence_of_element_located((By.ID, "greeting"))
+        # Wait for update (#greeting already exists, so wait for its text)
+        updated = WebDriverWait(self.driver, 5).until(
+            EC.text_to_be_present_in_element((By.ID, "greeting"), "Hello, Django")
         )
 
         # Verify content updated
-        self.assertIn("Hello, Django", greeting.text)
+        self.assertTrue(updated)
 #+END_SRC
 
 ** Testing Best Practices
@@ -331,6 +448,6 @@ class E2ETest(StaticLiveServerTestCase):
 2. **Mock the ~send~ function** to verify what gets sent to clients
 3. **Test error cases** to ensure proper error handling
 4. **Test permissions** to prevent unauthorized access
-5. **Use ~TransactionTestCase~** for WebSocket tests (not ~TestCase~)
+5. **Use ~TransactionTestCase~** for WebSocket tests with Django Channels (with django-asgi-realtime, ~TestCase~ works)
 6. **Test broadcasts** to ensure multi-user features work correctly
 7. **Write E2E tests** for critical user flows

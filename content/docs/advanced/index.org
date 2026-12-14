@@ -80,7 +80,7 @@ Automatically focus elements after rendering:
 
 ** Init Functions
 
-Execute functions when elements are first rendered:
+Call a handler when the page loads, once for every element with the attribute. Its ~data-*~ attributes are sent in ~content["data"]~ (here ~counter_id~ and ~initial_value~). HTML inserted later by a handler does not trigger it:
 
 #+BEGIN_SRC html
 <div
@@ -136,7 +136,6 @@ Handle keyboard shortcuts and key combinations declaratively with JSON mapping:
 
 #+BEGIN_SRC html
 <div
-    data-controller="page"
     data-liveview-keyboard-map='{
         "w":"move_up",
         "a":"move_left",
@@ -158,7 +157,9 @@ Handle keyboard shortcuts and key combinations declaratively with JSON mapping:
 - **Letters and numbers**: ~a-z~, ~0-9~
 - **Special keys**: ~esc~, ~enter~, ~space~, ~tab~, ~up~, ~down~, ~left~, ~right~, ~home~, ~end~, ~page_up~, ~page_down~
 - **Modifiers**: ~ctrl~, ~alt~, ~meta~ (Command/Windows), ~shift~
-- **Combinations**: ~ctrl+s~, ~alt+f~, ~meta+k~, ~ctrl+shift+p~
+- **Combinations**: ~ctrl+s~, ~alt+f~, ~meta+k~, ~shift+enter~
+
+~shift~ only combines with keys that are not letters or numbers (~shift+enter~, ~shift+tab~). With letters and numbers it is ignored: ~ctrl+shift+p~ arrives as ~ctrl+p~.
 
 **Example: Game controls**
 
@@ -183,24 +184,27 @@ def save_game(consumer, content):
 
 **Scoped keyboard shortcuts:**
 
-You can scope keyboard events to specific elements. Put the attribute on ~<body>~ for global shortcuts, or on specific elements for scoped shortcuts:
+You can scope keyboard events to specific elements. A key pressed inside an element reaches its map and the maps of its ancestors. Put the attribute on an element that wraps the whole page for page-wide shortcuts, or on specific elements for scoped shortcuts:
 
 #+BEGIN_SRC html
-<!-- Global shortcuts -->
-<body data-controller="page"
-      data-liveview-keyboard-map='{"ctrl+s":"global_save"}'>
+<body data-controller="page">
+    <!-- Page-wide shortcuts -->
+    <div id="app" data-liveview-keyboard-map='{"ctrl+s":"global_save"}'>
 
-    <!-- Modal with its own shortcuts -->
-    <div id="modal"
-         data-liveview-keyboard-map='{"esc":"close_modal","enter":"submit"}'
-         tabindex="-1">
-        <h2>Modal Dialog</h2>
-        <p>Press ESC to close or ENTER to submit</p>
+        <!-- Modal with its own shortcuts -->
+        <div id="modal"
+             data-liveview-keyboard-map='{"esc":"close_modal","enter":"submit"}'
+             tabindex="-1">
+            <h2>Modal Dialog</h2>
+            <p>Press ESC to close or ENTER to submit</p>
+        </div>
     </div>
 </body>
 #+END_SRC
 
 **Important notes:**
+- The element must be inside the ~data-controller="page"~ element. A map on the controller element itself (for example ~<body data-controller="page">~) is ignored
+- Keys are only received while the focus is inside the element
 - The element must be focusable. If not, ~tabindex="-1"~ is added automatically
 - When a mapped key is pressed, ~preventDefault()~ is called automatically
 - The keyboard map must be valid JSON (use single quotes for the attribute, double quotes inside JSON)
@@ -340,8 +344,8 @@ Navigating away from this page and back again will correctly destroy the previou
 
 In some Django projects, scripts live inside a ~{% block scripts %}~ that is rendered outside the LiveView target element (e.g. at the bottom of ~base.html~). In that case the same script runs in two different contexts:
 
-- *Direct page load*: executed as a normal ~<script>~ tag — ~el~ is not defined.
-- *LiveView navigation*: executed via ~new Function('el', ...)~ — ~el~ is the target element.
+- *Direct page load*: executed as a normal ~<script>~ tag, ~el~ is not defined.
+- *LiveView navigation*: executed via ~new Function('el', ...)~, ~el~ is the target element.
 
 Use a fallback to handle both cases:
 
@@ -358,7 +362,7 @@ Use a fallback to handle both cases:
 </script>
 #+END_SRC
 
-~typeof el !== 'undefined'~ is always safe — ~typeof~ never throws a ~ReferenceError~ even for undeclared variables.
+~typeof el !== 'undefined'~ is always safe: ~typeof~ never throws a ~ReferenceError~ even for undeclared variables.
 
 When the script is rendered *inside* the target element (the recommended approach), ~el~ is defined whenever Django LiveView runs it: after a render and after a back/forward restore. On a direct page load the browser runs it natively and ~el~ does not exist, so keep the ~typeof el~ check if the same template is also rendered by a Django view.
 
@@ -480,41 +484,35 @@ def upload_avatar(consumer, content):
 
 *** HTML Template
 
+Only the fields of the ~<form>~ that contains the button are sent, so the Base64 data goes in a hidden field of that form. The file is encoded when it is selected: reading it is asynchronous and would not be ready on the click.
+
 #+BEGIN_SRC html
-<div>
+<form>
     <input type="file" id="avatar-upload" accept="image/*">
+    <input type="hidden" name="avatar" id="avatar-data">
     <button
         data-liveview-function="upload_avatar"
         data-action="click->page#run">
         Upload Avatar
     </button>
-    <div id="upload-status"></div>
-</div>
+</form>
+<div id="upload-status"></div>
 
 <script>
-    // Encode file as Base64 before sending
-    document.querySelector('[data-liveview-function="upload_avatar"]')
-        .addEventListener('click', async (e) => {
-            const fileInput = document.getElementById('avatar-upload');
-            const file = fileInput.files[0];
+    // Encode the file as Base64 when it is selected, before the click sends it
+    document.getElementById('avatar-upload').addEventListener('change', () => {
+        const file = document.getElementById('avatar-upload').files[0];
+        const hiddenInput = document.getElementById('avatar-data');
+        hiddenInput.value = '';
 
-            if (file) {
-                const reader = new FileReader();
-                reader.onload = () => {
-                    // Store Base64 in hidden input
-                    let hiddenInput = document.getElementById('avatar-data');
-                    if (!hiddenInput) {
-                        hiddenInput = document.createElement('input');
-                        hiddenInput.type = 'hidden';
-                        hiddenInput.name = 'avatar';
-                        hiddenInput.id = 'avatar-data';
-                        document.querySelector('div').appendChild(hiddenInput);
-                    }
-                    hiddenInput.value = reader.result;
-                };
-                reader.readAsDataURL(file);
-            }
-        });
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = () => {
+                hiddenInput.value = reader.result;
+            };
+            reader.readAsDataURL(file);
+        }
+    });
 </script>
 #+END_SRC
 
@@ -751,13 +749,20 @@ Customize WebSocket connection settings.
 
 *** WebSocket Path
 
-The browser always connects to ~/ws/liveview/<room>/~, so the server must expose that path (the default of ~get_liveview_urlpatterns()~). ~get_liveview_path()~ accepts another route, but the client does not read it: changing the path on the server alone breaks the connection.
+The browser always connects to ~/ws/liveview/<room>/~, so the server must expose that path (the default of ~get_liveview_urlpatterns()~ and ~liveview_path()~). ~get_liveview_path()~ and ~liveview_path()~ accept another route, but the client does not read it: changing the path on the server alone breaks the connection.
 
 #+BEGIN_SRC python
-# asgi.py
+# asgi.py (Django Channels)
 from liveview.routing import get_liveview_urlpatterns
 
 URLRouter(get_liveview_urlpatterns())  # ws/liveview/<str:room_name>/
+#+END_SRC
+
+#+BEGIN_SRC python
+# urls.py (django-asgi-realtime)
+from liveview.realtime import liveview_path
+
+urlpatterns = [liveview_path()]  # ws/liveview/<str:room_name>/
 #+END_SRC
 
 *** Custom Host and Protocol

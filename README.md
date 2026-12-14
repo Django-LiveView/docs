@@ -1,12 +1,12 @@
 # Django LiveView Website and Documentation
 
-This repository contains the source code for the website and documentation of Django LiveView v2.0.0.
+This repository contains the source code for the website and documentation of Django LiveView.
 
 It is a static website generated with [one.el](https://one.tonyaldon.com/).
 
 ## Contributing
 
-Edit `one.org` - an Org mode file that contains all the documentation and website content.
+Edit the Org files in `content/`, one page per file (`content/docs/<slug>/index.org`).
 
 ## Building the Website
 
@@ -25,7 +25,7 @@ The website will be generated in the `public` directory.
    ```
    M-x package-install RET one.el RET
    ```
-3. Open `one.org` in Emacs
+3. Open any page in `content/` in Emacs
 4. Run: `M-x one-build`
 
 The website will be generated in the `public` directory.
