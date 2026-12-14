@@ -101,14 +101,14 @@ That's it! No page reload, no API endpoints, no REST, no GraphQL, no frontend fr
 
 | Framework    | Avg Response | Data Transfer | HTTP Requests |
 |--------------+--------------+---------------+---------------|
-| **Django LiveView** | **22.91 ms** | 5.82 KB       | 0             |
-| HTMX         | 25.82 ms     | 4.39 KB       | 1             |
-| djust        | 27.05 ms     | 8.79 KB       | 0             |
-| Reactor      | 40.56 ms     | 1.64 KB       | 0             |
-| Unicorn      | 50.58 ms     | 6.33 KB       | 1             |
-| SSR          | 60.52 ms     | 8.23 KB       | 2             |
+| **Django LiveView** | **21.72 ms** | 6.52 KB       | 0             |
+| HTMX         | 25.88 ms     | 4.96 KB       | 1             |
+| djust        | 25.94 ms     | 8.83 KB       | 0             |
+| Reactor      | 40.14 ms     | 1.64 KB       | 0             |
+| SSR          | 50.67 ms     | 8.90 KB       | 2             |
+| Unicorn      | 54.62 ms     | 7.04 KB       | 1             |
 
-Django LiveView is approximately **11% faster than HTMX** and **62% faster than traditional SSR** through persistent WebSocket connectivity.
+Django LiveView is approximately **16% faster than HTMX** and **57% faster than traditional SSR**, through a persistent WebSocket served by [[https://pypi.org/project/django-asgi-realtime/][django-asgi-realtime]].
 
 *** Technology Comparison
 
@@ -117,7 +117,7 @@ Django LiveView is approximately **11% faster than HTMX** and **62% faster than 
 | **Transport**      | WebSocket        | HTTP        | AJAX        | AJAX        |
 | **Update Type**    | Real-time        | Full reload | Partial     | Reactive    |
 | **Multi-user**     | ✅ Broadcast     | ❌          | ❌          | ❌          |
-| **Infrastructure** | ASGI server | Django only | Django only | Django only |
+| **Infrastructure** | Django + django-asgi-realtime | Django only | Django only | Django only |
 
 *** What makes it different?
 
