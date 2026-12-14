@@ -81,13 +81,13 @@ Available Stimulus actions:
 
 Dispatch custom JavaScript events from Django handlers that can be listened to with standard ~addEventListener~.
 
-Django LiveView doesn't have built-in support for custom JavaScript events, but you can easily extend it using the exposed ~window.myWebSocket~ global. This allows you to dispatch custom DOM events from your Django handlers that can be captured with standard JavaScript event listeners.
+Every message received from the server is also dispatched as a ~liveview:message~ event on ~document~ (since 3.0.1), with the data sent by the handler in ~event.detail~. A few lines turn a key of that data into your own DOM events, which you can capture with standard JavaScript event listeners.
 
 *** Implementation
 
 **** Step 1: Create the Extension Script
 
-Create a JavaScript file to intercept WebSocket messages and dispatch custom events:
+Create a JavaScript file that dispatches a custom event for every message with an ~event~ key:
 
 #+BEGIN_SRC javascript
 // static/js/liveview-events-extension.js
@@ -96,67 +96,22 @@ Create a JavaScript file to intercept WebSocket messages and dispatch custom eve
  * Django LiveView Custom Events Extension
  * Adds support for custom JavaScript events dispatched from Django handlers
  */
-class LiveViewEventsExtension {
-	constructor() {
-		this.setupEventInterceptor();
-	}
+document.addEventListener('liveview:message', (message) => {
+	const data = message.detail;
 
-	setupEventInterceptor() {
-		// Wait for WebSocket to be ready
-		const checkWebSocket = setInterval(() => {
-			if (window.myWebSocket && window.myWebSocket.readyState === WebSocket.OPEN) {
-				clearInterval(checkWebSocket);
-				this.interceptMessages();
-				console.log('✅ LiveView custom events extension initialized');
-			}
-		}, 100);
-
-		// Timeout after 10 seconds
-		setTimeout(() => {
-			clearInterval(checkWebSocket);
-			if (!window.myWebSocket || window.myWebSocket.readyState !== WebSocket.OPEN) {
-				console.error('❌ Failed to initialize custom events extension');
-			}
-		}, 10000);
-	}
-
-	interceptMessages() {
-		// Add our own message listener
-		window.myWebSocket.addEventListener('message', (event) => {
-			try {
-				const data = JSON.parse(event.data);
-
-				// If the message has a custom event, dispatch it
-				if (data.event) {
-					this.dispatchCustomEvent(data.event, data.eventData || {});
-				}
-			} catch (error) {
-				console.error('Error processing custom event:', error);
-			}
-		});
-	}
-
-	dispatchCustomEvent(eventName, eventData) {
-		const customEvent = new CustomEvent(eventName, {
-			detail: eventData,
+	// If the message has a custom event, dispatch it
+	if (data.event) {
+		console.debug(`📡 Custom event: ${data.event}`, data.eventData);
+		document.dispatchEvent(new CustomEvent(data.event, {
+			detail: data.eventData || {},
 			bubbles: true,
 			cancelable: true
-		});
-
-		console.debug(`📡 Custom event: ${eventName}`, eventData);
-		document.dispatchEvent(customEvent);
+		}));
 	}
-}
-
-// Initialize when DOM is ready
-if (document.readyState === 'loading') {
-	document.addEventListener('DOMContentLoaded', () => new LiveViewEventsExtension());
-} else {
-	new LiveViewEventsExtension();
-}
+});
 #+END_SRC
 
-Note: the extension listens on the first connection only. ~window.myWebSocket~ is replaced by a new ~WebSocket~ when the connection is re-established, so custom events stop arriving after a reconnection until the page is reloaded.
+It keeps working after a reconnection: listen to ~liveview:message~ on ~document~ rather than to ~window.myWebSocket~, which is replaced by a new ~WebSocket~ every time the connection is re-established.
 
 **** Step 2: Load the Extension
 

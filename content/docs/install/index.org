@@ -103,7 +103,7 @@ pip install "django-liveview[channels]" "uvicorn[standard]"
 
 The ~channels~ extra installs ~channels~ and ~channels-redis~. Redis is optional for testing and recommended for production.
 
-With Redis, keep redis-py below 8 (~pip install "redis<8"~): redis-py 8 sets a default socket timeout of 5 seconds, and channels-redis 4.3 consumers then fail with ~TimeoutError~ after a few idle seconds.
+The extra also keeps redis-py below 8 (since 3.0.1): redis-py 8 sets a default socket timeout of 5 seconds, and channels-redis 4.3 consumers then fail with ~TimeoutError~ after a few idle seconds. On 3.0.0, install it yourself: ~pip install "redis<8"~.
 
 *** Configure Django
 

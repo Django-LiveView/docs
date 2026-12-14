@@ -363,35 +363,31 @@ The client will automatically receive:
 
 *** Handling Errors on the Client
 
-Detect and display errors sent from the server. ~window.myWebSocket~ is created by ~liveview.min.js~, which is loaded with ~defer~, so wait for ~DOMContentLoaded~:
+Detect and display errors sent from the server. Every message is dispatched as a ~liveview:message~ event on ~document~ (since 3.0.1), which keeps working after reconnections:
 
 #+BEGIN_SRC html
 <div id="result"></div>
 <div id="error-display" class="error" style="display: none;"></div>
 
 <script>
-    document.addEventListener('DOMContentLoaded', () => {
-        // Listen for error messages
-        window.myWebSocket.addEventListener('message', (event) => {
-            const data = JSON.parse(event.data);
+    // Listen for error messages
+    document.addEventListener('liveview:message', (event) => {
+        const data = event.detail;
 
-            if (data.error) {
-                // Show error to user
-                const errorDiv = document.getElementById('error-display');
-                errorDiv.textContent = `Error: ${data.error}`;
-                errorDiv.style.display = 'block';
+        if (data.error) {
+            // Show error to user
+            const errorDiv = document.getElementById('error-display');
+            errorDiv.textContent = `Error: ${data.error}`;
+            errorDiv.style.display = 'block';
 
-                // Hide after 5 seconds
-                setTimeout(() => {
-                    errorDiv.style.display = 'none';
-                }, 5000);
-            }
-        });
+            // Hide after 5 seconds
+            setTimeout(() => {
+                errorDiv.style.display = 'none';
+            }, 5000);
+        }
     });
 </script>
 #+END_SRC
-
-Note: ~window.myWebSocket~ is replaced by a new ~WebSocket~ when the connection is re-established, so a listener added this way stops receiving messages after a reconnection.
 
 *** Custom Error Responses
 

@@ -529,6 +529,21 @@ On a ~<script>~ tag: run it when the HTML arrives, but not again when the browse
 </script>
 #+END_SRC
 
+** JavaScript Events
+
+| Event | Dispatched on | ~event.detail~ |
+|---|---|---|
+| ~liveview:message~ | ~document~, for every message received, after its HTML is rendered (since 3.0.1) | The data sent by the handler |
+| ~liveview:history-restored~ | ~document~, after back/forward restores a page | ~{url, index}~ |
+
+#+BEGIN_SRC javascript
+document.addEventListener('liveview:message', (event) => {
+    console.log('Received', event.detail);
+});
+#+END_SRC
+
+Listen on ~document~ rather than on ~window.myWebSocket~: the client creates a new ~WebSocket~ on every reconnection, and listeners added to the old one are lost.
+
 ** Consumer Scope
 
 The ~consumer~ parameter provides access to connection metadata. It works the same with both transports: with Django Channels, ~user~ and ~session~ come from ~AuthMiddlewareStack~; with django-asgi-realtime, from your ~MIDDLEWARE~.
