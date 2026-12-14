@@ -17,6 +17,7 @@
 (require 'ox)
 (require 'htmlize)
 (require 'ox-publish)
+(require 'json)
 
 (defvar htmlize-buffer-places)
 
@@ -28,6 +29,9 @@
 
 (defvar lv--sitemap-paths nil
   "Accumulated page paths, filled while publishing, used for the sitemap.")
+
+(defvar lv--page nil
+  "Level-1 headline of the page being rendered, bound while publishing.")
 
 ;;; Utils
 
@@ -309,11 +313,34 @@ Built from the CUSTOM_ID fragment when present, otherwise random."
   (concat (when (and title (not (string-empty-p title))) (concat title " | "))
           "Django LiveView"))
 
+(defun lv-absolute-url (path)
+  "Return the absolute URL of the site PATH."
+  (concat "https://" lv-domain path))
+
+(defun lv-post-json-ld (title description url date)
+  "Return the JSON-LD BlogPosting for a post with TITLE, DESCRIPTION, URL and DATE."
+  (json-encode
+   `(("@context" . "https://schema.org")
+     ("@type" . "BlogPosting")
+     ("headline" . ,title)
+     ("description" . ,description)
+     ("url" . ,url)
+     ("mainEntityOfPage" . ,url)
+     ("datePublished" . ,date)
+     ("image" . ,(lv-absolute-url "/img/og-image.png"))
+     ("author" . (("@type" . "Person")
+                  ("name" . "Andros Fenollosa")
+                  ("url" . "https://andros.dev/"))))))
+
 (defun lv-render-layout (title description navigator-active tree-content)
   "Render the full HTML page shell around TREE-CONTENT.
-TITLE, DESCRIPTION and NAVIGATOR-ACTIVE come from the page properties."
-  (let ((full-title (lv-make-title title))
-        (active "nav-main--active"))
+TITLE, DESCRIPTION and NAVIGATOR-ACTIVE come from the page properties.
+The canonical URL and the post metadata come from `lv--page'."
+  (let* ((full-title (lv-make-title title))
+         (active "nav-main--active")
+         (url (lv-absolute-url (org-element-property :CUSTOM_ID lv--page)))
+         (date (org-element-property :DATE lv--page))
+         (post-p (string= (org-element-property :ONE lv--page) "one-custom-default-post")))
     (jack-html
      "<!DOCTYPE html>"
      `(:html (@ :lang "en")
@@ -325,8 +352,12 @@ TITLE, DESCRIPTION and NAVIGATOR-ACTIVE come from the page properties."
               (:meta (@ :name "generator" :content "Org Publish"))
               (:title ,full-title)
               (:meta (@ :name "description" :content ,description))
+              (:link (@ :rel "canonical" :href ,url))
+              (:link (@ :rel "alternate" :type "application/rss+xml" :title "Django LiveView updates" :href "/updates/feed.xml"))
               ;; Open Graph / Twitter card
-              (:meta (@ :property "og:type" :content "website"))
+              (:meta (@ :property "og:type" :content ,(if post-p "article" "website")))
+              (:meta (@ :property "og:site_name" :content "Django LiveView"))
+              (:meta (@ :property "og:url" :content ,url))
               (:meta (@ :property "og:title" :content ,full-title))
               (:meta (@ :property "og:description" :content ,description))
               (:meta (@ :property "og:image" :content "https://django-liveview.andros.dev/img/og-image.png"))
@@ -335,6 +366,11 @@ TITLE, DESCRIPTION and NAVIGATOR-ACTIVE come from the page properties."
               (:meta (@ :property "og:image:type" :content "image/png"))
               (:meta (@ :name "twitter:card" :content "summary_large_image"))
               (:meta (@ :name "twitter:image" :content "https://django-liveview.andros.dev/img/og-image.png"))
+              ,@(when post-p
+                  `((:meta (@ :property "article:published_time" :content ,date))
+                    (:meta (@ :property "article:author" :content "https://andros.dev/"))
+                    (:script (@ :type "application/ld+json")
+                             ,(lv-post-json-ld title description url date))))
               (:link (@ :rel "preconnect" :href "https://fonts.googleapis.com"))
               (:link (@ :rel "preconnect" :href "https://fonts.gstatic.com" :crossorigin t))
               (:link (@ :rel "stylesheet" :href "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"))
@@ -352,6 +388,8 @@ TITLE, DESCRIPTION and NAVIGATOR-ACTIVE come from the page properties."
                    (:a.nav-main__link (@ :href "/docs/install/" :class ,(when (string= "docs" navigator-active) active)) "Docs"))
                   (:li.nav-main__item
                    (:a.nav-main__link (@ :href "/quick-start/" :class ,(when (string= "tutorial" navigator-active) active)) "Quick start"))
+                  (:li.nav-main__item
+                   (:a.nav-main__link (@ :href "/updates/" :class ,(when (string= "updates" navigator-active) active)) "Updates"))
                   (:li.nav-main__item
                    (:a.nav-main__link (@ :href "/books/" :class ,(when (string= "books" navigator-active) active)) "Books"))
                   (:li.nav-main__item
@@ -493,6 +531,71 @@ mermaid.initialize({
                 (:section.tutorials
                  (:div.container ,(lv-export-body page-tree)))))))
 
+(defun lv-format-date (date)
+  "Return the ISO DATE string (YYYY-MM-DD) as \"December 14, 2026\"."
+  (let ((parts (mapcar #'string-to-number (split-string date "-"))))
+    (format-time-string "%B %-d, %Y"
+                        (encode-time 0 0 0 (nth 2 parts) (nth 1 parts) (nth 0 parts)))))
+
+(defun lv-updates-posts ()
+  "Return the posts under content/updates/, newest first.
+Each post is a plist with :title, :path, :date and :description."
+  (let ((posts nil))
+    (dolist (file (directory-files-recursively
+                   (expand-file-name "content/updates" lv-root) "\\`index\\.org\\'"))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (delay-mode-hooks (org-mode))
+        (let ((page (org-element-map (org-element-parse-buffer 'headline) 'headline
+                      (lambda (h) (and (= 1 (org-element-property :level h)) h))
+                      nil t)))
+          (when (and page (org-element-property :DATE page))
+            (push (list :title (org-element-property :raw-value page)
+                        :path (org-element-property :CUSTOM_ID page)
+                        :date (org-element-property :DATE page)
+                        :description (org-element-property :DESCRIPTION page))
+                  posts)))))
+    (sort posts (lambda (a b) (string> (plist-get a :date) (plist-get b :date))))))
+
+(defun one-custom-default-updates (page-tree)
+  "Render the Updates index: intro text plus the list of posts."
+  (lv-render-layout
+   (org-element-property :TITLE page-tree)
+   (org-element-property :DESCRIPTION page-tree)
+   (org-element-property :NAVIGATOR-ACTIVE page-tree)
+   (jack-html `(:main.main
+                (:section.updates
+                 (:div.container.container--article
+                  (:h1.updates__title "Updates")
+                  ,(lv-export-body page-tree)
+                  (:ul.updates__list
+                   ,@(mapcar
+                      (lambda (post)
+                        `(:li.update-card
+                          (:time.update-card__date (@ :datetime ,(plist-get post :date))
+                                                   ,(lv-format-date (plist-get post :date)))
+                          (:h2.update-card__title
+                           (:a.update-card__link (@ :href ,(plist-get post :path))
+                                                 ,(lv-escape (plist-get post :title))))
+                          (:p.update-card__text ,(lv-escape (plist-get post :description)))))
+                      (lv-updates-posts)))))))))
+
+(defun one-custom-default-post (page-tree)
+  "Render a single post of the Updates section."
+  (let ((date (org-element-property :DATE page-tree)))
+    (lv-render-layout
+     (org-element-property :raw-value page-tree)
+     (org-element-property :DESCRIPTION page-tree)
+     (org-element-property :NAVIGATOR-ACTIVE page-tree)
+     (jack-html `(:main.main
+                  (:article.post
+                   (:div.container.container--article
+                    (:a.post__back (@ :href "/updates/") "← All updates")
+                    (:header.post__header
+                     (:time.post__date (@ :datetime ,date) ,(lv-format-date date))
+                     (:h1.post__title ,(lv-escape (org-element-property :raw-value page-tree))))
+                    (:div.post__body ,(lv-export-body page-tree)))))))))
+
 ;;; Publishing
 
 (defun lv-publish-to-html (_plist filename pub-dir)
@@ -513,7 +616,7 @@ mermaid.initialize({
              (unless page (error "No page headline in %s" filename))
              (let* ((render (intern (org-element-property :ONE page)))
                     (path (org-element-property :CUSTOM_ID page))
-                    (html (funcall render page))
+                    (html (let ((lv--page page)) (funcall render page)))
                     (out (expand-file-name "index.html" pub-dir)))
                (push path lv--sitemap-paths)
                (make-directory pub-dir t)
@@ -529,6 +632,43 @@ mermaid.initialize({
                          (sort (copy-sequence lv--sitemap-paths) #'string<)
                          "\n")
               "\n"))))
+
+(defun lv-rfc822-date (date)
+  "Return the ISO DATE string (YYYY-MM-DD) in the RFC 822 format of RSS."
+  (let ((parts (mapcar #'string-to-number (split-string date "-")))
+        (system-time-locale "C"))
+    (format-time-string "%a, %d %b %Y 00:00:00 +0000"
+                        (encode-time 0 0 0 (nth 2 parts) (nth 1 parts) (nth 0 parts))
+                        t)))
+
+(defun lv-write-updates-feed ()
+  "Write public/updates/feed.xml, the RSS feed of the Updates section."
+  (let ((file (expand-file-name "public/updates/feed.xml" lv-root))
+        (posts (lv-updates-posts)))
+    (make-directory (file-name-directory file) t)
+    (with-temp-file file
+      (insert "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+              "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n"
+              "<channel>\n"
+              "<title>Django LiveView updates</title>\n"
+              "<link>" (lv-absolute-url "/updates/") "</link>\n"
+              "<atom:link href=\"" (lv-absolute-url "/updates/feed.xml")
+              "\" rel=\"self\" type=\"application/rss+xml\" />\n"
+              "<description>News and release notes about Django LiveView.</description>\n"
+              "<language>en</language>\n")
+      (when posts
+        (insert "<lastBuildDate>" (lv-rfc822-date (plist-get (car posts) :date))
+                "</lastBuildDate>\n"))
+      (dolist (post posts)
+        (let ((url (lv-absolute-url (plist-get post :path))))
+          (insert "<item>\n"
+                  "<title>" (lv-escape (plist-get post :title)) "</title>\n"
+                  "<link>" url "</link>\n"
+                  "<guid isPermaLink=\"true\">" url "</guid>\n"
+                  "<pubDate>" (lv-rfc822-date (plist-get post :date)) "</pubDate>\n"
+                  "<description>" (lv-escape (plist-get post :description)) "</description>\n"
+                  "</item>\n")))
+      (insert "</channel>\n</rss>\n"))))
 
 (defun lv-project-alist (root)
   "Return the `org-publish-project-alist' for the project at ROOT."
@@ -567,6 +707,7 @@ mermaid.initialize({
     (setq org-publish-project-alist (lv-project-alist lv-root))
     (org-publish "lv" t)
     (lv-write-sitemap)
+    (lv-write-updates-feed)
     (message "Build complete: %d pages." (length lv--sitemap-paths))))
 
 (provide 'publish)

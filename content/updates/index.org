@@ -1,0 +1,9 @@
+* Updates
+:PROPERTIES:
+:ONE: one-custom-default-updates
+:CUSTOM_ID: /updates/
+:TITLE: Updates
+:DESCRIPTION: News and release notes about Django LiveView.
+:NAVIGATOR-ACTIVE: updates
+:END:
+

@@ -1,0 +1,21 @@
+* Django LiveView 3 is out
+:PROPERTIES:
+:ONE: one-custom-default-post
+:CUSTOM_ID: /updates/django-liveview-3/
+:TITLE: Django LiveView 3 is out
+:DESCRIPTION: Django LiveView 3 no longer depends on Django Channels or Daphne: it runs on django-asgi-realtime, and it is faster.
+:NAVIGATOR-ACTIVE: updates
+:DATE: 2026-12-14
+:END:
+
+Django LiveView 3 is out 🎉 If you don't know it, it is a framework for creating real-time interactive web applications entirely in Python.
+
+Among its new features, it no longer depends on Django Channels or Daphne. It now runs on [[https://github.com/tanrax/django-asgi-realtime][django-asgi-realtime]], a library of my own that brings WebSockets built into Django, with your middleware and your session, and without Redis if you use SQLite.
+
+Thanks to this, Django LiveView 3 is faster than Daphne + Channels.
+
+- ⚡ *5.2 times more messages per second*. Twisted and the channel layer are gone, and it runs on Uvicorn.
+- 📡 *A broadcast is encoded once per process*, not once per client. 60 to 160 times lower latency and 3.6 times less CPU.
+- 🧵 *Synchronous handlers are spread across several threads*. In Channels they share one per process.
+
+It is also much easier to install and configure. Try it in 5 minutes with the [[#/quick-start/][Quick start]].

@@ -701,7 +701,98 @@ blockquote,
 }
 
 /* -------------------------------------------------------------------------- */
-/* Footer                                                                      */
+/* Updates                                                                     */
+/* -------------------------------------------------------------------------- */
+
+.container--article {
+    max-width: var(--max-width-article);
+}
+
+.updates__title,
+.post__title {
+    margin-top: var(--gap-xl);
+}
+
+.updates__list {
+    list-style: none;
+    padding: 0;
+    margin: var(--gap-xl) 0;
+    display: grid;
+    gap: var(--gap-l);
+}
+
+.update-card {
+    position: relative;
+    margin: 0;
+    padding: var(--gap-l);
+    background-color: var(--color-white);
+    border: 1px solid var(--color-black);
+    border-radius: var(--radius-lg);
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.update-card:hover,
+.update-card:focus-within {
+    transform: translate(4px, -4px);
+    box-shadow: -4px 4px 0 0 var(--color-helper), -4px 4px 0 1px var(--color-black);
+}
+
+.update-card__date,
+.post__date {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    color: var(--color-gray);
+}
+
+.update-card__title {
+    margin: 0.3rem 0 0.5rem;
+    padding: 0;
+    border: none;
+    font-size: 1.5rem;
+}
+
+/* The whole card is clickable through the title link */
+.update-card__link {
+    text-decoration: none;
+}
+
+.update-card__link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.update-card__text {
+    margin: 0;
+}
+
+.post__back {
+    display: inline-block;
+    margin-top: var(--gap-l);
+    font-family: var(--font-mono);
+    font-size: 0.9rem;
+    text-decoration: none;
+}
+
+.post__back:hover {
+    text-decoration: underline;
+}
+
+.post__header {
+    margin-block: var(--gap-l) var(--gap-xl);
+}
+
+.post__title {
+    margin-top: 0.3rem;
+    margin-bottom: 0;
+}
+
+.post__body {
+    margin-bottom: var(--gap-xxl);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Footer                                                                     */
 /* -------------------------------------------------------------------------- */
 
 .footer {
