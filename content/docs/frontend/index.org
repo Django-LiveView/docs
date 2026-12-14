@@ -81,7 +81,7 @@ Available Stimulus actions:
 
 Dispatch custom JavaScript events from Django handlers that can be listened to with standard ~addEventListener~.
 
-Every message received from the server is also dispatched as a ~liveview:message~ event on ~document~ (since 3.0.1), with the data sent by the handler in ~event.detail~. A few lines turn a key of that data into your own DOM events, which you can capture with standard JavaScript event listeners.
+Every message received from the server is also dispatched as a ~liveview:message~ event on ~document~, with the data sent by the handler in ~event.detail~. A few lines turn a key of that data into your own DOM events, which you can capture with standard JavaScript event listeners.
 
 *** Implementation
 

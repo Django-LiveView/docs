@@ -159,7 +159,7 @@ Handle keyboard shortcuts and key combinations declaratively with JSON mapping:
 - **Modifiers**: ~ctrl~, ~alt~, ~meta~ (Command/Windows), ~shift~
 - **Combinations**: ~ctrl+s~, ~alt+f~, ~meta+k~, ~shift+enter~
 
-~shift~ combines with any key: ~ctrl+shift+p~, ~shift+enter~, ~shift+1~. When only the letter is mapped, ~shift~ plus that letter also calls it (~shift+w~ calls the handler of ~w~). With a modifier, letters and numbers match the physical key, so ~alt+f~ also works on macOS, where it types ~ƒ~ (since 3.0.1).
+~shift~ combines with any key: ~ctrl+shift+p~, ~shift+enter~, ~shift+1~. When only the letter is mapped, ~shift~ plus that letter also calls it (~shift+w~ calls the handler of ~w~). With a modifier, letters and numbers match the physical key, so ~alt+f~ also works on macOS, where it types ~ƒ~.
 
 **Example: Game controls**
 
@@ -201,7 +201,7 @@ You can scope keyboard events to specific elements. A key pressed inside an elem
 #+END_SRC
 
 **Important notes:**
-- The element must be the ~data-controller="page"~ element or be inside it (before 3.0.1, a map on the controller element itself was ignored)
+- The element must be the ~data-controller="page"~ element or be inside it
 - Keys are only received while the focus is inside the element
 - The element must be focusable. If not, ~tabindex="-1"~ is added automatically
 - When a mapped key is pressed, ~preventDefault()~ is called automatically

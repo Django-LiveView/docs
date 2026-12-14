@@ -452,7 +452,7 @@ In our tests, each doubling of processes halved the broadcast time. Beyond one m
 
 Load tests with 2,000 clients receiving 2 KB of HTML five times per second, on Uvicorn:
 
-| Sent from | LiveView 2.6.3 + Channels (best case) | LiveView 3.0 + django-asgi-realtime |
+| Sent from | Django Channels (best case) | django-asgi-realtime |
 |---|---|---|
 | A handler | 36% delivered, p50 5.2 s | **100%, p50 27 ms** |
 | A background thread | 20% delivered, p50 5.7 s | **100%, p50 27 ms** |

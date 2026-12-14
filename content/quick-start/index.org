@@ -20,7 +20,7 @@ mkdir liveview-quick-start
 cd liveview-quick-start
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-pip install "django>=6.1"
+pip install django
 django-admin startproject myproject .
 python manage.py startapp app
 #+END_SRC

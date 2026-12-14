@@ -363,7 +363,7 @@ The client will automatically receive:
 
 *** Handling Errors on the Client
 
-Detect and display errors sent from the server. Every message is dispatched as a ~liveview:message~ event on ~document~ (since 3.0.1), which keeps working after reconnections:
+Detect and display errors sent from the server. Every message is dispatched as a ~liveview:message~ event on ~document~ which keeps working after reconnections:
 
 #+BEGIN_SRC html
 <div id="result"></div>

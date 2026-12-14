@@ -533,7 +533,7 @@ On a ~<script>~ tag: run it when the HTML arrives, but not again when the browse
 
 | Event | Dispatched on | ~event.detail~ |
 |---|---|---|
-| ~liveview:message~ | ~document~, for every message received, after its HTML is rendered (since 3.0.1) | The data sent by the handler |
+| ~liveview:message~ | ~document~, for every message received, after its HTML is rendered | The data sent by the handler |
 | ~liveview:history-restored~ | ~document~, after back/forward restores a page | ~{url, index}~ |
 
 #+BEGIN_SRC javascript

@@ -103,7 +103,7 @@ pip install "django-liveview[channels]" "uvicorn[standard]"
 
 The ~channels~ extra installs ~channels~ and ~channels-redis~. Redis is optional for testing and recommended for production.
 
-The extra also keeps redis-py below 8 (since 3.0.1): redis-py 8 sets a default socket timeout of 5 seconds, and channels-redis 4.3 consumers then fail with ~TimeoutError~ after a few idle seconds. On 3.0.0, install it yourself: ~pip install "redis<8"~.
+The extra also keeps redis-py below 8: redis-py 8 sets a default socket timeout of 5 seconds, and channels-redis consumers then fail with ~TimeoutError~ after a few idle seconds.
 
 *** Configure Django
 
@@ -221,7 +221,7 @@ We strongly recommend that you follow the [[#/quick-start/][Quick start]] to see
 
 3.0 changes how the package is installed, not how you write handlers:
 
-- Channels is no longer a dependency of ~django-liveview~. To keep everything as it was, install the ~channels~ extra, which brings the same packages 2.x installed: ~pip install "django-liveview[channels]"~ (in ~requirements.txt~: ~django-liveview[channels]>=3,<4~). Nothing else changes: settings, ~asgi.py~ and handlers stay the same.
+- Channels is no longer a dependency of ~django-liveview~. To keep everything as it was, install the ~channels~ extra, which brings the same packages 2.x installed: ~pip install "django-liveview[channels]"~ (in ~requirements.txt~: ~django-liveview[channels]~). Nothing else changes: settings, ~asgi.py~ and handlers stay the same.
 - A plain ~pip install django-liveview~ installs no transport. ~liveview.consumers~ and ~liveview.routing~ then fail to import with a message that tells you which extra to install.
 - Internal helpers such as ~camel_to_snake~ and ~convert_keys_to_snake_case~ moved to ~liveview.protocol~. They can still be imported from ~liveview.consumers~.
 
