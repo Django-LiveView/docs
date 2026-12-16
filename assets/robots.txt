@@ -1,4 +1,3 @@
-User-Agent: *
+User-agent: *
 Allow: /
-Disallow: /img/
 Sitemap: https://django-liveview.andros.dev/sitemap.txt
